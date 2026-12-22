@@ -29,6 +29,20 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(value = PlayerEntityRenderer.class, priority = 2000)
 public class PlayerEntityRendererMixin {
+    @Inject(method = "<init>", at = @At("TAIL"), require = 0)
+    private void aero$skinModel(net.minecraft.client.render.entity.EntityRendererFactory.Context ctx, boolean slim, CallbackInfo ci) {
+        if ((Object) ((PlayerEntityRenderer<?>) (Object) this).getModel() instanceof dev.aero.client.SkinLayers.Model m) {
+            m.aero$wearsSkin();
+        }
+    }
+
+    /** The first-person arm is drawn without setAngles. */
+    @Inject(method = "renderArm", at = @At("HEAD"), require = 0)
+    private void aero$armLayer(MatrixStack matrices, OrderedRenderCommandQueue queue, int light, net.minecraft.util.Identifier skin,
+                               net.minecraft.client.model.ModelPart arm, boolean sleeve, CallbackInfo ci) {
+        dev.aero.client.SkinLayers.set(((PlayerEntityRenderer<?>) (Object) this).getModel(), skin);
+    }
+
     @Inject(method = "hasLabel", at = @At("RETURN"), cancellable = true, require = 0)
     private void aero$ownName(PlayerLikeEntity entity, double dist, CallbackInfoReturnable<Boolean> cir) {
         if (AeroClient.CONFIG == null || !AeroClient.CONFIG.nametags || !AeroClient.CONFIG.ownNametag) {

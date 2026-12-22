@@ -439,11 +439,14 @@ public final class Modules {
                 .settingF("Key Size", () -> (double) c.keySize, v -> c.keySize = (float) v, 10, 40)
                 .settingF("Gap", () -> (double) c.keyGap, v -> c.keyGap = (float) v, 0, 12)
                 .settingF("Scale", () -> (double) c.keyScale, v -> c.keyScale = (float) v, 0.5, 2));
-        add(new Module("Music Player", "Shows the current music track", Category.PREVIEW,
+        add(new Module("Music Player", "What Spotify, YouTube or any other app is playing, with cover and keys", Category.PREVIEW,
                 () -> c.musicPlayer, v -> c.musicPlayer = v)
                 .setting("Album Art", () -> c.musicAlbum, v -> c.musicAlbum = v)
                 .setting("Background", () -> c.musicBg, v -> c.musicBg = v)
-                .setting("Progress Bar", () -> c.musicBar, v -> c.musicBar = v));
+                .setting("Progress Bar", () -> c.musicBar, v -> c.musicBar = v)
+                .settingKey("Play / pause", () -> c.musicPlayKey, v -> c.musicPlayKey = v)
+                .settingKey("Next song", () -> c.musicNextKey, v -> c.musicNextKey = v)
+                .settingKey("Previous song", () -> c.musicPrevKey, v -> c.musicPrevKey = v));
         add(new Module("Ping", "Shows your server latency", Category.HUD,
                 () -> c.pingHud, v -> c.pingHud = v)
                 .setting("Shadow", () -> c.pingShadow, v -> c.pingShadow = v)
@@ -637,6 +640,55 @@ public final class Modules {
                 .setting("Every item", () -> c.dropGuardAll, v -> c.dropGuardAll = v));
         add(new Module("Chat Heads", "The player's face in front of chat messages", Category.PLAYER,
                 () -> c.chatHeads, v -> c.chatHeads = v));
+        add(new Module("Fight Presets", "Switches on the right PvP and HUD modules for one way of fighting", Category.PVP,
+                () -> c.fightPresets, v -> {
+                    c.fightPresets = v;
+                    FightPresets.apply(c, all);
+                })
+                .setting("Preset", () -> c.fightPreset, v -> {
+                    c.fightPreset = v;
+                    FightPresets.apply(c, all);
+                }, FightPresets.names())
+                .settingKey("Next preset", () -> c.fightKey, v -> c.fightKey = v)
+                .settingAction("Use what is on now", "Save", () -> FightPresets.save(c, all))
+                .settingAction("Aero's own choice", "Restore", () -> {
+                    if (c.fightSets != null) {
+                        c.fightSets.remove(c.fightPreset);
+                    }
+                    FightPresets.apply(c, all);
+                }));
+        add(new Module("Lyrics", "Synced lyrics of the song you hear, from lrclib.net (it gets artist and title)", Category.HUD,
+                () -> c.lyrics, v -> c.lyrics = v)
+                .setting("Next line", () -> c.lyricsNext, v -> c.lyricsNext = v)
+                .setting("Earlier / later (ms)", () -> c.lyricsOffset, v -> c.lyricsOffset = v, -3000, 3000));
+        add(new Module("Dynamic Lights", "Held torches, burning mobs and glowing items light up the world", Category.RENDER,
+                () -> c.dynamicLights, v -> c.dynamicLights = v)
+                .setting("Held items", () -> c.dynamicLightHeld, v -> c.dynamicLightHeld = v)
+                .setting("Dropped items", () -> c.dynamicLightDrops, v -> c.dynamicLightDrops = v)
+                .setting("Fire, TNT and mobs", () -> c.dynamicLightMobs, v -> c.dynamicLightMobs = v)
+                .setting("Range", () -> c.dynamicLightRange, v -> c.dynamicLightRange = v, 4, 12)
+                .setting("Updates", () -> c.dynamicLightSpeed, v -> c.dynamicLightSpeed = v, "Slow", "Normal", "Fast"));
+        add(new Module("Better Grass", "Grass blocks are green on the sides too", Category.RENDER,
+                () -> c.betterGrass, v -> c.betterGrass = v)
+                .setting("Mode", () -> c.betterGrassMode, v -> c.betterGrassMode = v, "Connected", "All sides"));
+        add(new Module("3D Skin Layers", "Hats, jackets and sleeves of skins get real depth", Category.RENDER,
+                () -> c.skinLayers, v -> c.skinLayers = v)
+                .setting("Depth %", () -> c.skinLayersDepth, v -> c.skinLayersDepth = v, 50, 200)
+                .setting("Distance", () -> c.skinLayersDistance, v -> c.skinLayersDistance = v, 4, 48));
+        add(new Module("Browser", "Websites inside the game, runs on the Edge or Chrome of this PC", Category.MISC,
+                () -> c.browser, v -> c.browser = v)
+                .settingKey("Open key", () -> c.browserKey, v -> c.browserKey = v)
+                .settingText("Start page", () -> c.browserHome, v -> c.browserHome = v)
+                .setting("Keep playing when closed", () -> c.browserKeep, v -> {
+                    c.browserKeep = v;
+                    if (!v) {
+                        dev.aero.client.Browser.stopSoon();
+                    }
+                })
+                .settingAction("Open it now", "Open", () -> {
+                    var mc = net.minecraft.client.MinecraftClient.getInstance();
+                    mc.setScreen(new dev.aero.client.ui.BrowserScreen(mc.currentScreen));
+                }));
     }
 
     private void add(Module module) {

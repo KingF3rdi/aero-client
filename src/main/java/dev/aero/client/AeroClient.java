@@ -55,6 +55,7 @@ public class AeroClient implements ClientModInitializer {
         registerOptimizers();
         WorldOverlayRenderer.register();
         registerCosmeticRenderer();
+        BetterGrass.register();
         DevShot.register();
         AutoTextCommand.register();
         ModUpdater.cleanup();
@@ -230,6 +231,7 @@ public class AeroClient implements ClientModInitializer {
             dev.aero.client.Visuals.tickAutoText(client);
             SaturationFx.tick(client);
             Extras.tick(client);
+            DynamicLights.tick(client);
             DiscordRpc.tick();
         } catch (Throwable ignored) {
         }

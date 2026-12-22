@@ -1,3 +1,7 @@
+• Browser: websites inside the game (Misc)
+• Fight Presets: Sword, Axe, Crystal, Mace, UHC or Cart modules with one key
+• Dynamic Lights, Better Grass and 3D Skin Layers
+• Synced Lyrics, and Music Player now has cover, progress bar and media keys
 • New button style Smooth under Design: rounder and finer buttons, switches and sliders
 • FPS Boost now holds all the small FPS modules, sorted in tabs
 • New for fights: Target HUD, Cooldown HUD, Reach Display, Killstreak, Hit Sound, Hit Particles, TNT Timer, Low Health Warning

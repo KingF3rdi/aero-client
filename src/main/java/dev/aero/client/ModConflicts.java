@@ -51,7 +51,11 @@ public final class ModConflicts {
             Map.entry("Discord RPC", List.of("discordrpc", "simplerpc", "customdiscordrpc")),
             Map.entry("Pop Chams", List.of("walksypopchams", "popchams")),
             Map.entry("Transparent Players", List.of("transparentplayers")),
-            Map.entry("Sky Changer", List.of("skychanger", "customsky"))
+            Map.entry("Sky Changer", List.of("skychanger", "customsky")),
+            Map.entry("Dynamic Lights", List.of("lambdynlights", "ryoamiclights", "sodiumdynamiclights")),
+            Map.entry("Better Grass", List.of("lambdabettergrass", "bettergrass")),
+            Map.entry("3D Skin Layers", List.of("skinlayers3d", "skinlayers")),
+            Map.entry("Chat Heads", List.of("chatheads"))
     );
 
     private static String norm(String id) {

@@ -123,14 +123,13 @@ public final class OverlayHud {
                     String.format("%.0f  %.0f  %.0f", mc.player.getX(), mc.player.getY(), mc.player.getZ()),
                     cfg.coordsShadow);
         }
-        if (!cfg.musicPlayer) {
+        if (cfg.musicPlayer || cfg.lyrics) {
+            MediaSession.ensureStarted();
+        } else {
             MediaSession.stop();
         }
         if (cfg.musicPlayer) {
-            String track = currentMusic(mc);
-            if (!track.isBlank()) {
-                hudLine(context, mc, cfg, cfg.musicX, cfg.musicY, "♪  " + track);
-            }
+            musicCard(context, mc, cfg, cfg.musicX, cfg.musicY);
         }
         if (cfg.sprintHud) {
             String sprint = sprintText(mc, cfg);
@@ -781,6 +780,35 @@ public final class OverlayHud {
         context.drawText(mc.textRenderer, (Text) cached[0], x + 8, y + 3, textColor, shadow);
     }
 
+    private static void musicCard(DrawContext g, MinecraftClient mc, ClientConfig cfg, int x, int y) {
+        MediaSession.Track t = MediaSession.track();
+        String title = t == null ? currentMusic(mc) : t.title();
+        if (title.isBlank()) {
+            return;
+        }
+        String artist = t == null ? "Minecraft" : t.artist();
+        boolean art = cfg.musicAlbum && MediaSession.hasArt(t);
+        boolean bar = cfg.musicBar && t != null && t.duration() > 0;
+        int left = art ? 33 : 7;
+        title = mc.textRenderer.trimToWidth(title, 130);
+        artist = mc.textRenderer.trimToWidth(artist, 130);
+        int w = Math.max(100, left + Math.max(mc.textRenderer.getWidth(title), mc.textRenderer.getWidth(artist)) + 7);
+        int h = bar ? 34 : art ? 32 : 26;
+        if (cfg.musicBg) {
+            UiDraw.roundRect(g, x, y, w, h, 6, 0xB012101A);
+        }
+        if (art) {
+            g.drawTexture(net.minecraft.client.gl.RenderPipelines.GUI_TEXTURED, MediaSession.ART, x + 5, y + (h - 22) / 2, 0f, 0f, 22, 22, 22, 22);
+        }
+        g.drawText(mc.textRenderer, title, x + left, y + 5, TEXT, cfg.panelShadow);
+        g.drawText(mc.textRenderer, artist, x + left, y + 15, 0xFFB8B0C8, cfg.panelShadow);
+        if (bar) {
+            int bw = w - left - 7;
+            g.fill(x + left, y + 27, x + left + bw, y + 29, 0x40FFFFFF);
+            g.fill(x + left, y + 27, x + left + (int) (bw * t.now() / t.duration()), y + 29, UiDraw.accent());
+        }
+    }
+
     /** The food being held (main hand first), or null. */
     public static net.minecraft.component.type.FoodComponent heldFood(MinecraftClient mc) {
         for (ItemStack st : new ItemStack[]{mc.player.getMainHandStack(), mc.player.getOffHandStack()}) {
@@ -1043,11 +1071,6 @@ public final class OverlayHud {
      * seconds anyway, so it's only actually resolved on a timer, same idea as fps()/ping() above.
      */
     private static String currentMusic(MinecraftClient mc) {
-        MediaSession.ensureStarted();
-        String external = MediaSession.track();
-        if (!external.isEmpty()) {
-            return external;
-        }
         long now = System.currentTimeMillis();
         if (now - musicAt < 1000) {
             return cachedMusic;
@@ -1063,7 +1086,7 @@ public final class OverlayHud {
             return "";
         }
         String name = Text.translatable(key).getString();
-        return name.equals(key) ? key.substring(key.lastIndexOf('.') + 1).replace('_', ' ') : name;
+        return name.equals(key) ? key.substring(Math.max(key.lastIndexOf('.'), key.lastIndexOf('/')) + 1).replace('_', ' ') : name;
     }
 
     /** Same reflection-avoidance idea as currentMusic(): saturation only changes on eat/regen ticks. */

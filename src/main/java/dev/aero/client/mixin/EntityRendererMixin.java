@@ -27,6 +27,13 @@ public class EntityRendererMixin {
         }
     }
 
+    @Inject(method = "getLight(Lnet/minecraft/entity/Entity;F)I", at = @At("RETURN"), cancellable = true, require = 0)
+    private void aero$dynamicLight(Entity entity, float tickProgress, org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Integer> cir) {
+        if (dev.aero.client.DynamicLights.active()) {
+            cir.setReturnValue(dev.aero.client.DynamicLights.lift(entity.getX(), entity.getEyeY(), entity.getZ(), cir.getReturnValueI()));
+        }
+    }
+
     /** TNT Timer: the seconds left as a nametag, so walls hide it like any other tag. */
     @Inject(method = "updateRenderState(Lnet/minecraft/entity/Entity;Lnet/minecraft/client/render/entity/state/EntityRenderState;F)V",
             at = @At("TAIL"), require = 0)

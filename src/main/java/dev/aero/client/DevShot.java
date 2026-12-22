@@ -41,6 +41,8 @@ public final class DevShot {
                 buildCullSteps();
             } else if (System.getProperty("aero.bench") != null) {
                 buildBenchSteps();
+            } else if (System.getProperty("aero.six") != null) {
+                buildSixSteps();
             } else if (System.getProperty("aero.extras") != null) {
                 buildExtraSteps();
             } else if (System.getProperty("aero.hats") != null) {
@@ -424,6 +426,194 @@ public final class DevShot {
     }
 
     /** The modules drawn by ExtraHud and Extras: -Daero.world=1 -Daero.extras=1. */
+    private static void six(String name, int wait, java.util.function.Consumer<MinecraftClient> run) {
+        STEPS.add(new Step("six_" + name, () -> run.accept(MinecraftClient.getInstance()), wait));
+    }
+
+    /** Fight Presets, lyrics, Dynamic Lights, Better Grass, 3D Skin Layers and the browser. */
+    private static void buildSixSteps() {
+        var c = AeroClient.CONFIG;
+        six("setup", 60, mc -> {
+            for (var set : dev.aero.client.module.FightPresets.SETS.values()) {
+                for (String n : set) {
+                    if (AeroClient.MODULES.all.stream().noneMatch(m -> m.name.equals(n))) {
+                        log(mc, "CHECK FAIL unknown module in preset: " + n);
+                    }
+                }
+            }
+            var all = AeroClient.MODULES.all;
+            var preset = all.stream().filter(m -> m.name.equals("Fight Presets")).findFirst().orElseThrow();
+            c.targetHud = true; // the player's own: must survive
+            c.reachHud = c.tntTimer = false;
+            c.fightPreset = "Sword";
+            preset.setEnabled(true);
+            boolean a = c.reachHud && !c.tntTimer && c.targetHud;
+            c.fightPreset = "Axe";
+            dev.aero.client.module.FightPresets.next(c, all); // Crystal
+            boolean b = !c.reachHud && c.cooldownHud && c.targetHud;
+            preset.setEnabled(false);
+            boolean d = !c.reachHud && !c.cooldownHud && c.targetHud && c.fightOn.isEmpty();
+            log(mc, "CHECK presets sword=" + a + " next=" + c.fightPreset + " " + b + " off=" + d);
+            c.targetHud = false;
+            var lrc = dev.aero.client.hud.Lyrics.parse("[00:01.50]one\n[00:03.00][00:05.25]two\n[ar:x]\nplain");
+            log(mc, "CHECK lrc " + (lrc.size() == 3 && lrc.get(0).at() == 1500 && lrc.get(2).at() == 5250
+                    && dev.aero.client.hud.Lyrics.indexAt(lrc, 3100) == 1 && dev.aero.client.hud.Lyrics.indexAt(lrc, 0) == -1));
+            c.hideDroppedItems = false;
+            c.timeChanger = false;
+            c.fullbright = false;
+            c.musicPlayer = true;
+            c.lyrics = true;
+            var n = mc.player.networkHandler;
+            n.sendChatCommand("gamemode creative");
+            n.sendChatCommand("time set midnight");
+            n.sendChatCommand("fill ~-9 ~-1 ~-3 ~9 ~-1 ~16 grass_block");
+            n.sendChatCommand("fill ~-9 ~ ~-3 ~9 ~8 ~16 air");
+            n.sendChatCommand("fill ~-9 ~ ~8 ~9 ~ ~16 grass_block");
+            n.sendChatCommand("fill ~-9 ~1 ~11 ~9 ~1 ~16 grass_block");
+            n.sendChatCommand("fill ~-9 ~2 ~14 ~9 ~3 ~16 grass_block");
+            n.sendChatCommand("summon mannequin ~-1 ~ ~3 {Rotation:[160f,0f],profile:{name:\"jeb_\"}}");
+            n.sendChatCommand("summon mannequin ~1 ~ ~3 {Rotation:[20f,0f],profile:{name:\"Dinnerbone\"}}");
+            n.sendChatCommand("item replace entity @s hotbar.0 with torch");
+            mc.player.getInventory().setSelectedSlot(0);
+            mc.player.setYaw(0);
+            mc.player.setPitch(12);
+        });
+        six("dark", 40, mc -> mc.inGameHud.getChatHud().clear(false));
+        six("lights", 60, mc -> c.dynamicLights = true);
+        six("lights_drop", 60, mc -> {
+            mc.player.networkHandler.sendChatCommand("item replace entity @s hotbar.0 with air");
+            mc.player.networkHandler.sendChatCommand("summon item ~3 ~ ~5 {Item:{id:\"minecraft:glowstone\",count:1},PickupDelay:32767}");
+        });
+        six("lights_off", 40, mc -> {
+            c.dynamicLights = false;
+            mc.player.networkHandler.sendChatCommand("kill @e[type=item]");
+        });
+        six("day", 60, mc -> mc.player.networkHandler.sendChatCommand("time set noon"));
+        six("grass", 80, mc -> {
+            c.betterGrass = true;
+            c.betterGrassMode = "Connected";
+        });
+        six("grass_all", 80, mc -> c.betterGrassMode = "All sides");
+        six("skin_flat", 10, mc -> {
+            mc.player.networkHandler.sendChatCommand("tp @s ~ ~ ~1.2");
+            mc.player.setPitch(5);
+        });
+        six("skin_3d", 10, mc -> c.skinLayers = true);
+        six("skin_self", 10, mc -> {
+            mc.options.setPerspective(Perspective.THIRD_PERSON_FRONT);
+            c.skinLayersDepth = 200;
+        });
+        six("music", 60, mc -> {
+            mc.options.setPerspective(Perspective.FIRST_PERSON);
+            c.skinLayersDepth = 100;
+            var t = dev.aero.client.hud.MediaSession.track();
+            log(mc, "CHECK track=" + t + " art=" + dev.aero.client.hud.MediaSession.hasArt(t) + " now=" + (t == null ? -1 : t.now()));
+            Thread net = new Thread(() -> {
+                try {
+                    var load = dev.aero.client.hud.Lyrics.class.getDeclaredMethod("load", dev.aero.client.hud.MediaSession.Track.class);
+                    load.setAccessible(true);
+                    for (var q : new String[][]{{"Queen", "Bohemian Rhapsody (Official Video)"}, {"Some Channel", "Queen - Bohemian Rhapsody [HD]"}, {"Nobody", "zzqqxx"}}) {
+                        log(mc, "CHECK lrclib " + q[1] + " lines=" + ((List<?>) load.invoke(null,
+                                new dev.aero.client.hud.MediaSession.Track(q[0], q[1], 0, 354000, 0))).size());
+                    }
+                } catch (Exception e) {
+                    log(mc, "CHECK FAIL " + e);
+                }
+            });
+            net.setDaemon(true);
+            net.start();
+        });
+        six("lyrics", 10, mc -> {
+            var t = dev.aero.client.hud.MediaSession.track();
+            try {
+                var cur = dev.aero.client.hud.Lyrics.class.getDeclaredField("current");
+                var lines = dev.aero.client.hud.Lyrics.class.getDeclaredField("lines");
+                cur.setAccessible(true);
+                lines.setAccessible(true);
+                if (t != null) {
+                    cur.set(null, t.id());
+                    lines.set(null, dev.aero.client.hud.Lyrics.parse("[00:00.10]This is the line being sung right now\n[59:00.00]and this one comes next"));
+                }
+            } catch (ReflectiveOperationException e) {
+                log(mc, "CHECK FAIL " + e);
+            }
+        });
+        six("paused", 60, mc -> {
+            log(mc, "CHECK before pause " + (dev.aero.client.hud.MediaSession.track() != null));
+            dev.aero.client.hud.MediaSession.command('P');
+        });
+        six("browser_start", 160, mc -> {
+            log(mc, "CHECK after pause playing=" + (dev.aero.client.hud.MediaSession.track() != null));
+            c.browserHome = "example.com";
+            mc.setScreen(new dev.aero.client.ui.BrowserScreen(null));
+        });
+        six("browser_page", 40, mc -> {
+            log(mc, "CHECK browser url=" + Browser.url + " status=" + Browser.status);
+            Browser.run("document.body.innerHTML='<div style=\"position:fixed;left:0;top:0;width:100%;height:100%;background:#fff\">"
+                    + "<input id=i style=\"position:absolute;left:100px;top:100px;width:400px;font-size:30px\">"
+                    + "<a id=l target=_blank href=\"https://example.org/\" style=\"position:absolute;left:100px;top:200px;font-size:40px\">link</a></div>"
+                    + "<div style=\"height:4000px\"></div>'", null);
+        });
+        six("browser_typed", 40, mc -> {
+            double s = mc.getWindow().getScaleFactor();
+            var at = new net.minecraft.client.gui.Click(14 + 200 / s, 40 + 120 / s, new net.minecraft.client.input.MouseInput(0, 0));
+            mc.currentScreen.mouseClicked(at, false);
+            mc.currentScreen.mouseReleased(at);
+            for (char ch : "Hellö wörldx".toCharArray()) {
+                mc.currentScreen.charTyped(new net.minecraft.client.input.CharInput(ch, 0));
+            }
+            mc.currentScreen.keyPressed(new net.minecraft.client.input.KeyInput(org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE, 0, 0));
+            mc.currentScreen.keyReleased(new net.minecraft.client.input.KeyInput(org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE, 0, 0));
+            mc.currentScreen.mouseScrolled(14 + 200 / s, 40 + 300 / s, 0, -3);
+        });
+        six("browser_link", 100, mc -> {
+            Browser.run("document.getElementById('i').value+' scroll='+scrollY", v -> log(mc, "CHECK typed=" + v));
+            double s = mc.getWindow().getScaleFactor();
+            var at = new net.minecraft.client.gui.Click(14 + 120 / s, 40 + 225 / s, new net.minecraft.client.input.MouseInput(0, 0));
+            mc.currentScreen.mouseClicked(at, false);
+            mc.currentScreen.mouseReleased(at);
+        });
+        six("browser_closed", 130, mc -> {
+            log(mc, "CHECK link url=" + Browser.url);
+            mc.setScreen(null);
+        });
+        six("run_off", 100, mc -> {
+            c.unfocusedCpu = false;
+            mc.setScreen(null);
+            c.dynamicLights = c.skinLayers = false;
+            mc.options.getMaxFps().setValue(260);
+            mc.options.getInactivityFpsLimit().setValue(net.minecraft.client.option.InactivityFpsLimit.MINIMIZED);
+            mc.player.networkHandler.sendChatCommand("item replace entity @s hotbar.0 with torch");
+            mc.player.networkHandler.sendChatCommand("time set midnight");
+            mc.player.getAbilities().flying = true;
+            mc.player.setPitch(20);
+            mc.options.forwardKey.setPressed(true);
+        });
+        six("run_lights", 100, mc -> {
+            log(mc, "CHECK running, both off fps=" + mc.getCurrentFps() + " screen=" + mc.currentScreen + " z=" + (int) mc.player.getZ());
+            c.dynamicLights = true;
+            mc.player.setYaw(180);
+        });
+        six("run_layers", 100, mc -> {
+            log(mc, "CHECK running, lights fps=" + mc.getCurrentFps() + " screen=" + mc.currentScreen + " z=" + (int) mc.player.getZ());
+            c.dynamicLights = false;
+            c.skinLayers = true;
+            mc.options.forwardKey.setPressed(false);
+            for (int i = 0; i < 12; i++) {
+                mc.player.networkHandler.sendChatCommand("summon mannequin ~" + (i % 4 - 2) + " ~ ~-" + (3 + i / 4) + " {profile:{name:\"jeb_\"}}");
+            }
+        });
+        six("run_flat", 60, mc -> {
+            log(mc, "CHECK 12 players 3D fps=" + mc.getCurrentFps() + " screen=" + mc.currentScreen + " z=" + (int) mc.player.getZ());
+            c.skinLayers = false;
+        });
+        six("end", 5, mc -> {
+            log(mc, "CHECK 12 players flat fps=" + mc.getCurrentFps() + " screen=" + mc.currentScreen + " z=" + (int) mc.player.getZ());
+        });
+        six("end2", 5, mc -> log(mc, "CHECK browser children=" + ProcessHandle.current().children()
+                .filter(h -> h.info().command().orElse("").contains("msedge")).count()));
+    }
+
     private static void buildExtraSteps() {
         STEPS.add(new Step("extra_setup", () -> {
             var mc = MinecraftClient.getInstance();

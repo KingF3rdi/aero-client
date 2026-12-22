@@ -119,6 +119,12 @@ final class ModuleIcons {
             case "Command Keys" -> Items.COMMAND_BLOCK;
             case "Drop Guard" -> Items.CHEST;
             case "Chat Heads" -> Items.CREEPER_HEAD;
+            case "Fight Presets" -> Items.NETHERITE_SWORD;
+            case "Lyrics" -> Items.JUKEBOX;
+            case "Dynamic Lights" -> Items.TORCH;
+            case "Better Grass" -> Items.GRASS_BLOCK;
+            case "3D Skin Layers" -> Items.LEATHER_CHESTPLATE;
+            case "Browser" -> Items.COMPASS;
             default -> null;
         };
     }

@@ -24,6 +24,8 @@ public final class ExtraHud {
     private static final int MUTED = 0xFFB8B0C8;
     private static final int CARD = 0x9912101A;
 
+    static final int LYRICS_W = 240;
+
     private ExtraHud() {}
 
     /** defX / defY: used until the element is dragged; from the screen's middle (x) and top (y >= 0) or bottom (y < 0). */
@@ -34,7 +36,8 @@ public final class ExtraHud {
         STREAK("Killstreak", 24, -58, c -> c.killstreakHud, (c, v) -> c.killstreakHud = v),
         DIRECTION("Direction HUD", -80, 6, c -> c.directionHud, (c, v) -> c.directionHud = v),
         ITEMS("Item Counter", -150, -22, c -> c.itemCounter, (c, v) -> c.itemCounter = v),
-        FRAMES("Frame Monitor", -200, 30, c -> c.frameMonitor, (c, v) -> c.frameMonitor = v);
+        FRAMES("Frame Monitor", -200, 30, c -> c.frameMonitor, (c, v) -> c.frameMonitor = v),
+        LYRICS("Lyrics", -LYRICS_W / 2, -92, c -> c.lyrics, (c, v) -> c.lyrics = v);
 
         public final String label;
         private final int defX;
@@ -96,6 +99,7 @@ public final class ExtraHud {
                 case DIRECTION -> direction(g, mc, x, y);
                 case ITEMS -> items(g, mc, x, y);
                 case FRAMES -> frames(g, mc, x, y);
+                case LYRICS -> lyrics(g, mc, c, x, y);
             }
         }
         if (c.afkScreen && mc.currentScreen == null) {
@@ -134,6 +138,29 @@ public final class ExtraHud {
         int bw = w - left - 6;
         g.fill(x + left, y + 26, x + left + bw, y + 28, 0x40FFFFFF);
         g.fill(x + left, y + 26, x + left + Math.round(bw * t), y + 28, col);
+    }
+
+    private static void lyrics(DrawContext g, MinecraftClient mc, ClientConfig c, int x, int y) {
+        MediaSession.Track t = MediaSession.track();
+        if (t == null) {
+            return;
+        }
+        List<Lyrics.Line> all = Lyrics.of(t);
+        int i = Lyrics.indexAt(all, t.now() - c.lyricsOffset);
+        if (i >= 0) {
+            y = lyric(g, mc, all.get(i).text(), x, y, TEXT);
+        }
+        if (c.lyricsNext && i + 1 < all.size()) {
+            lyric(g, mc, all.get(i + 1).text(), x, y + 2, 0xA0B8B0C8);
+        }
+    }
+
+    private static int lyric(DrawContext g, MinecraftClient mc, String text, int x, int y, int color) {
+        for (var line : mc.textRenderer.wrapLines(net.minecraft.text.Text.literal(text), LYRICS_W)) {
+            g.drawText(mc.textRenderer, line, x + (LYRICS_W - mc.textRenderer.getWidth(line)) / 2, y, color, true);
+            y += 10;
+        }
+        return y;
     }
 
     private static void cooldowns(DrawContext g, MinecraftClient mc, int x, int y) {

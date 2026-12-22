@@ -72,7 +72,10 @@
     "ItemEntityRendererMixin",
     "HideGrassMixin",
     "EnchantmentMixin",
-    "DropGuardMixin"
+    "DropGuardMixin",
+    "ModelPartMixin",
+    "PlayerEntityModelMixin",
+    "DynamicLightsMixin"
   ],
   "injectors": {
     "defaultRequire": 0

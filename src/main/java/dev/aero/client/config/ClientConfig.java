@@ -457,6 +457,34 @@ public class ClientConfig {
     public boolean dropGuard = false;
     public boolean dropGuardAll = false;
     public boolean chatHeads = false;
+    // Fight Presets: fightOn = what the running preset switched on, fightSets = presets the player changed.
+    public boolean fightPresets = false;
+    public String fightPreset = "Sword";
+    public int fightKey = -1;
+    public java.util.List<String> fightOn = new java.util.ArrayList<>();
+    public java.util.Map<String, java.util.List<String>> fightSets = new java.util.HashMap<>();
+    public boolean dynamicLights = false;
+    public boolean dynamicLightHeld = true;
+    public boolean dynamicLightDrops = true;
+    public boolean dynamicLightMobs = true;
+    public int dynamicLightRange = 9;
+    public String dynamicLightSpeed = "Normal";
+    public boolean betterGrass = false;
+    public String betterGrassMode = "Connected";
+    public boolean skinLayers = false;
+    public int skinLayersDepth = 100;
+    public int skinLayersDistance = 16;
+    public boolean lyrics = false;
+    public boolean lyricsNext = true;
+    public int lyricsOffset = 0;
+    public int musicPlayKey = -1;
+    public int musicNextKey = -1;
+    public int musicPrevKey = -1;
+    public boolean browser = false;
+    public int browserKey = -1;
+    public String browserHome = "https://www.google.com";
+    public boolean browserKeep = false;
+
     public boolean commandKeys = false;
     public int cmdKey1 = -1;
     public int cmdKey2 = -1;
@@ -726,6 +754,7 @@ public class ClientConfig {
         copy.autoTextChatTrigger = "";
         copy.cmdText1 = copy.cmdText2 = copy.cmdText3 = copy.cmdText4 = "";
         copy.soundControllerFilter = "";
+        copy.browserHome = "https://www.google.com";
         copy.equippedCape = "none";
         copy.equippedBadge = "none";
         return new Gson().toJson(copy);
@@ -762,6 +791,10 @@ public class ClientConfig {
         cfg.cmdText2 = cmdText2;
         cfg.cmdText3 = cmdText3;
         cfg.cmdText4 = cmdText4;
+        cfg.browser = browser;
+        cfg.browserKey = browserKey;
+        cfg.browserHome = browserHome; // never open a page somebody else chose
+        cfg.browserKeep = browserKeep;
         if (cfg.hudPos == null) {
             cfg.hudPos = new HashMap<>();
         }

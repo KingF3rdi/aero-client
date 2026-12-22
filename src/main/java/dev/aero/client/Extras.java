@@ -98,6 +98,13 @@ public final class Extras {
     private static float lastPitch;
     private static Vec3d lastPos = Vec3d.ZERO;
     private static final boolean[] keyDown = new boolean[4];
+    private static final java.util.Set<String> HELD = new java.util.HashSet<>();
+
+    /** True once per press, and not while a screen is open. */
+    private static boolean pressed(MinecraftClient mc, String id, int key) {
+        boolean down = key > 0 && GLFW.glfwGetKey(mc.getWindow().getHandle(), key) == GLFW.GLFW_PRESS;
+        return (down ? HELD.add(id) : HELD.remove(id)) && down && mc.currentScreen == null;
+    }
     private static String grassState = "";
     private static boolean wasOnGround;
     private static double groundY;
@@ -117,8 +124,8 @@ public final class Extras {
         if (c == null) {
             return;
         }
-        // Hide Grass is baked into the chunk meshes, so any change (menu, key or profile) needs a rebuild.
-        String grass = c.hideGrass ? "g" + c.hideFlowers : "";
+        // Hide Grass and Better Grass are baked into the chunk meshes, so any change (menu, key or profile) needs a rebuild.
+        String grass = (c.hideGrass ? "g" + c.hideFlowers : "") + (c.betterGrass ? "b" + c.betterGrassMode : "");
         if (!grass.equals(grassState)) {
             grassState = grass;
             if (mc.world != null) {
@@ -152,6 +159,25 @@ public final class Extras {
             groundY = pos.y;
         }
 
+        if (c.fightPresets && pressed(mc, "fight", c.fightKey)) {
+            dev.aero.client.module.FightPresets.next(c, AeroClient.MODULES.all);
+            dev.aero.client.ui.Notifications.show("Preset: " + c.fightPreset, true);
+            c.save();
+        }
+        if (c.musicPlayer) {
+            if (pressed(mc, "play", c.musicPlayKey)) {
+                dev.aero.client.hud.MediaSession.command('P');
+            }
+            if (pressed(mc, "next", c.musicNextKey)) {
+                dev.aero.client.hud.MediaSession.command('N');
+            }
+            if (pressed(mc, "prev", c.musicPrevKey)) {
+                dev.aero.client.hud.MediaSession.command('B');
+            }
+        }
+        if (c.browser && pressed(mc, "browser", c.browserKey)) {
+            mc.setScreen(new dev.aero.client.ui.BrowserScreen(null));
+        }
         if (c.commandKeys) {
             int[] keys = {c.cmdKey1, c.cmdKey2, c.cmdKey3, c.cmdKey4};
             String[] text = {c.cmdText1, c.cmdText2, c.cmdText3, c.cmdText4};
