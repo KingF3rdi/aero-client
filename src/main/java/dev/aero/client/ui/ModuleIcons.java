@@ -36,8 +36,8 @@ final class ModuleIcons {
             case "Combo" -> Items.BLAZE_ROD;
             case "CPS" -> Items.IRON_SWORD;
             case "Armor HUD" -> Items.NETHERITE_CHESTPLATE;
-            case "Coordinates", "Render Distance Override" -> Items.COMPASS;
-            case "FPS", "Max FPS" -> Items.FEATHER;
+            case "Coordinates" -> Items.COMPASS;
+            case "FPS" -> Items.FEATHER;
             case "GUI Tweaks" -> Items.COMPARATOR;
             case "Keystrokes" -> Items.LEVER;
             case "Ping", "Ping Boost" -> Items.REPEATER;
@@ -76,16 +76,16 @@ final class ModuleIcons {
             case "Hide Armor" -> Items.IRON_CHESTPLATE;
             case "Clean View" -> Items.MILK_BUCKET;
             case "Freelook" -> Items.ENDER_EYE;
-            case "Zoom", "Entity Distance" -> Items.SPYGLASS;
+            case "Zoom" -> Items.SPYGLASS;
             case "Hide Inventory Model" -> Items.CRAFTING_TABLE;
             case "Shulker Tooltips" -> Items.SHULKER_BOX;
             case "Auto Text" -> Items.WRITABLE_BOOK;
             // Misc
-            case "Chat", "No Chat BG" -> Items.PAPER;
+            case "Chat" -> Items.PAPER;
             case "No Esc Menu" -> Items.BARRIER;
             case "Discord RPC" -> Items.BELL;
-            case "Screenshot", "UI Boost" -> Items.PAINTING;
-            case "Sound Controller", "Sound Cut" -> Items.NOTE_BLOCK;
+            case "Screenshot" -> Items.PAINTING;
+            case "Sound Controller" -> Items.NOTE_BLOCK;
             // Preview
             case "Motion Blur" -> Items.PHANTOM_MEMBRANE;
             case "Renders" -> Items.AMETHYST_SHARD;
@@ -93,38 +93,32 @@ final class ModuleIcons {
             case "Emotes" -> Items.FIREWORK_STAR;
             // Performance
             case "FPS Boost" -> Items.SUGAR;
-            case "Particle Limit" -> Items.BLAZE_POWDER;
-            case "No Explosions" -> Items.TNT;
-            case "No Fireworks" -> Items.FIREWORK_ROCKET;
             case "Aggressive Culling" -> Items.SHEARS;
-            case "No Weather" -> Items.WATER_BUCKET;
-            case "No Clouds" -> Items.WHITE_WOOL;
-            case "No Fog" -> Items.GLASS;
-            case "No Shadows" -> Items.BLACK_DYE;
-            case "No Glint" -> Items.BOOK;
-            case "No Beacons" -> Items.BEACON;
-            case "Hide Frames" -> Items.ITEM_FRAME;
-            case "Hide Falling" -> Items.SAND;
-            case "Hide XP Orbs" -> Items.EXPERIENCE_BOTTLE;
-            case "No Lightning" -> Items.LIGHTNING_ROD;
             case "Unfocused CPU" -> Items.DAYLIGHT_DETECTOR;
-            case "Hide Armor Stands" -> Items.ARMOR_STAND;
-            case "Item Limit" -> Items.HOPPER;
-            case "Fast HUD" -> Items.MAP;
-            case "No Bobbing" -> Items.LEATHER_BOOTS;
-            case "Hide Boss Bar" -> Items.DRAGON_BREATH;
-            case "Hide Other Players" -> Items.ENDER_PEARL;
-            case "Hide Dropped Items" -> Items.BUNDLE;
-            case "Hide TNT" -> Items.TNT_MINECART;
-            case "Hide Projectiles" -> Items.ARROW;
-            case "Hide Passive Mobs" -> Items.EGG;
-            case "Hide Tile Entities" -> Items.CHEST;
-            case "Hide Sky" -> Items.LAPIS_BLOCK;
-            case "Hide Stars" -> Items.NETHER_STAR;
-            case "No Break Particles" -> Items.IRON_PICKAXE;
-            case "No Potion Particles" -> Items.GLASS_BOTTLE;
-            case "No Enchant Particles" -> Items.ENCHANTING_TABLE;
-            case "Fast Graphics" -> Items.OAK_LEAVES;
+            // Fights
+            case "Target HUD" -> Items.PLAYER_HEAD;
+            case "Cooldown HUD" -> Items.ENDER_PEARL;
+            case "Reach Display" -> Items.TRIDENT;
+            case "Killstreak" -> Items.WITHER_SKELETON_SKULL;
+            case "Hit Sound" -> Items.GOAT_HORN;
+            case "Hit Particles" -> Items.BLAZE_POWDER;
+            case "TNT Timer" -> Items.TNT;
+            case "Low Health Warning" -> Items.GLISTERING_MELON_SLICE;
+            // More HUD, visuals and player
+            case "Direction HUD" -> Items.RECOVERY_COMPASS;
+            case "Item Counter" -> Items.HOPPER;
+            case "Frame Monitor" -> Items.MAP;
+            case "Smooth Hotbar" -> Items.SLIME_BALL;
+            case "AFK Screen" -> Items.RED_BED;
+            case "Custom Fog" -> Items.GRAY_DYE;
+            case "Item Physics" -> Items.BUNDLE;
+            case "Loot Beams" -> Items.BEACON;
+            case "Hide Grass" -> Items.SHORT_GRASS;
+            case "Jump Circles" -> Items.RABBIT_HIDE;
+            case "Numerical Enchantments" -> Items.ENCHANTED_BOOK;
+            case "Command Keys" -> Items.COMMAND_BLOCK;
+            case "Drop Guard" -> Items.CHEST;
+            case "Chat Heads" -> Items.CREEPER_HEAD;
             default -> null;
         };
     }

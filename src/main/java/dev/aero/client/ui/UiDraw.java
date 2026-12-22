@@ -136,6 +136,14 @@ public final class UiDraw {
 
     /** One GUI element for the whole shape (see RoundRectState); false = atlas missing, draw it piece by piece. */
     private static boolean single(DrawContext c, int x, int y, int w, int h, int r, int color, int color2, boolean border) {
+        if (smooth() && smoothAtlas() != null) {
+            SmoothAtlas s = smoothAtlas;
+            c.state.addSimpleElement(RoundRectState.of(net.minecraft.client.gl.RenderPipelines.GUI_TEXTURED,
+                    net.minecraft.client.texture.TextureSetup.of(s.tex.getGlTextureView(), s.tex.getSampler()),
+                    new org.joml.Matrix3x2f(c.getMatrices()), x, y, w, h, r, color, color2, border ? s.line : 0f, s.solidU, s.solidV,
+                    border ? s.edge[r] : s.fill[r], c.scissorStack.peekLast()));
+            return true;
+        }
         if (!atlas()) {
             return false;
         }
@@ -144,9 +152,93 @@ public final class UiDraw {
         float av = (MAX_R - 0.5f) / ATLAS_H;
         c.state.addSimpleElement(RoundRectState.of(net.minecraft.client.gl.RenderPipelines.GUI_TEXTURED,
                 net.minecraft.client.texture.TextureSetup.of(tex.getGlTextureView(), tex.getSampler()),
-                new org.joml.Matrix3x2f(c.getMatrices()), x, y, w, h, r, color, color2, border, au, av,
+                new org.joml.Matrix3x2f(c.getMatrices()), x, y, w, h, r, color, color2, border ? 1f : 0f, au, av,
                 border ? EDGE_UV[r] : FILL_UV[r], c.scissorStack.peekLast()));
         return true;
+    }
+
+    /** Button style "Smooth" (Design page): rounder corners drawn at the screen's own resolution, and thinner outlines. */
+    public static boolean smooth() {
+        var c = dev.aero.client.AeroClient.CONFIG;
+        return c != null && "Smooth".equals(c.buttonStyle);
+    }
+
+    /** Largest corner radius of the current button style. */
+    private static int cap() {
+        return smooth() ? SMOOTH_R : CORNER;
+    }
+
+    private static final int SMOOTH_R = 9;
+    private static SmoothAtlas smoothAtlas;
+    private static boolean smoothFailed;
+
+    /** The smooth corners for the current GUI scale (null = could not be made, the pixel corners are used). */
+    private static SmoothAtlas smoothAtlas() {
+        int scale = Math.max(1, net.minecraft.client.MinecraftClient.getInstance().getWindow().getScaleFactor());
+        if (!smoothFailed && (smoothAtlas == null || smoothAtlas.scale != scale)) {
+            try {
+                smoothAtlas = new SmoothAtlas(scale);
+            } catch (Throwable t) {
+                smoothFailed = true;
+                smoothAtlas = null;
+            }
+        }
+        return smoothAtlas;
+    }
+
+    /**
+     * Corner shapes with one texel per screen pixel (the pixel atlas has one per GUI unit), filtered linearly. Every
+     * block repeats its outermost texels in a 1 texel gutter so the filter never picks up its neighbour.
+     */
+    private static final class SmoothAtlas {
+        final int scale;
+        final float line;
+        final float solidU;
+        final float solidV;
+        final float[][] fill = new float[SMOOTH_R + 1][];
+        final float[][] edge = new float[SMOOTH_R + 1][];
+        final net.minecraft.client.texture.NativeImageBackedTexture tex;
+
+        SmoothAtlas(int scale) {
+            this.scale = scale;
+            int s = Math.max(2, scale);
+            line = Math.max(1, scale / 2) / (float) scale;
+            int width = 0;
+            for (int r = 1; r <= SMOOTH_R; r++) {
+                width += 2 * r * s + 2;
+            }
+            int half = 2 * SMOOTH_R * s + 2;
+            int height = half * 2;
+            var img = new net.minecraft.client.texture.NativeImage(width, height, true);
+            int ox = 0;
+            for (int r = 1; r <= SMOOTH_R; r++) {
+                int n = 2 * r * s;
+                for (int py = 0; py < n + 2; py++) {
+                    for (int px = 0; px < n + 2; px++) {
+                        float dx = Math.abs(Math.max(0, Math.min(n - 1, px - 1)) + 0.5f - r * s);
+                        float dy = Math.abs(Math.max(0, Math.min(n - 1, py - 1)) + 0.5f - r * s);
+                        float d = (float) Math.sqrt(dx * dx + dy * dy);
+                        float in = clamp01(r * s - d + 0.5f);
+                        float ring = in * clamp01(d - (r - line) * s + 0.5f);
+                        img.setColorArgb(ox + px, py, (Math.round(in * 255f) << 24) | 0xFFFFFF);
+                        img.setColorArgb(ox + px, half + py, (Math.round(ring * 255f) << 24) | 0xFFFFFF);
+                    }
+                }
+                fill[r] = new float[]{(ox + 1f) / width, 1f / height, (ox + 1f + n) / width, (1f + n) / height};
+                edge[r] = new float[]{(ox + 1f) / width, (half + 1f) / height, (ox + 1f + n) / width, (half + 1f + n) / height};
+                ox += n + 2;
+            }
+            solidU = (fill[SMOOTH_R][0] + fill[SMOOTH_R][2]) / 2f;
+            solidV = (fill[SMOOTH_R][1] + fill[SMOOTH_R][3]) / 2f;
+            tex = new net.minecraft.client.texture.NativeImageBackedTexture(() -> "aero smooth corners", img) {
+                {
+                    sampler = com.mojang.blaze3d.systems.RenderSystem.getSamplerCache().get(com.mojang.blaze3d.textures.FilterMode.LINEAR);
+                }
+            };
+            // one name per scale: a texture used earlier in the same frame must not be closed under it
+            net.minecraft.client.MinecraftClient.getInstance().getTextureManager()
+                    .registerTexture(net.minecraft.util.Identifier.of("aero", "ui_smooth_" + scale), tex);
+        }
     }
 
     private static final float[][] FILL_UV = new float[MAX_R + 1][];
@@ -241,7 +333,7 @@ public final class UiDraw {
         if (w <= 0 || h <= 0 || (color >>> 24) == 0) {
             return;
         }
-        int r = Math.max(0, Math.min(Math.min(radius, CORNER), Math.min(MAX_R, Math.min(w, h) / 2)));
+        int r = Math.max(0, Math.min(Math.min(radius, cap()), Math.min(MAX_R, Math.min(w, h) / 2)));
         if (r <= 1) {
             c.fill(x, y, x + w, y + h, color);
             return;
@@ -264,7 +356,7 @@ public final class UiDraw {
         if (w <= 0 || h <= 0 || (color >>> 24) == 0) {
             return;
         }
-        int r = Math.max(0, Math.min(Math.min(radius, CORNER), Math.min(MAX_R, Math.min(w, h) / 2)));
+        int r = Math.max(0, Math.min(Math.min(radius, cap()), Math.min(MAX_R, Math.min(w, h) / 2)));
         if (r <= 1) {
             c.fill(x, y, x + w, y + 1, color);
             c.fill(x, y + h - 1, x + w, y + h, color);
@@ -290,7 +382,7 @@ public final class UiDraw {
     public static void roundGradient(DrawContext c, int x, int y, int w, int h, int radius, int top, int bottom, boolean border) {
         top = fa(top);
         bottom = fa(bottom);
-        int r = Math.max(0, Math.min(Math.min(radius, CORNER), Math.min(MAX_R, Math.min(w, h) / 2)));
+        int r = Math.max(0, Math.min(Math.min(radius, cap()), Math.min(MAX_R, Math.min(w, h) / 2)));
         if (w <= 0 || h <= 0 || r <= 1 || !single(c, x, y, w, h, r, top, bottom, border)) {
             if (border) {
                 roundBorder(c, x, y, w, h, radius, top);
@@ -413,22 +505,29 @@ public final class UiDraw {
 
     /** The menu window: nearly solid (the Glass setting covers the rest), one thin rim, crisp dark edge. */
     public static void window(DrawContext c, int x, int y, int w, int h) {
-        roundBorder(c, x - 1, y - 1, w + 2, h + 2, CORNER, 0x66000000);
+        roundBorder(c, x - 1, y - 1, w + 2, h + 2, cap(), 0x66000000);
         float o = Math.min(1f, 0.82f + glassOpacity() * 0.18f + Themes.current().solid());
-        roundRect(c, x, y, w, h, CORNER, withAlpha(Themes.base(), Math.round(255 * o)));
-        roundBorder(c, x, y, w, h, CORNER, 0x26FFFFFF);
+        roundRect(c, x, y, w, h, cap(), withAlpha(Themes.base(), Math.round(255 * o)));
+        roundBorder(c, x, y, w, h, cap(), 0x26FFFFFF);
     }
 
     /** One line of the menu: idle, hovered, or on / selected (accent tint and rim, strength 0..1). */
     public static void row(DrawContext c, int x, int y, int w, int h, boolean hover, float accent) {
-        roundRect(c, x, y, w, h, CORNER, hover ? 0x1EFFFFFF : 0x10FFFFFF);
+        roundRect(c, x, y, w, h, cap(), hover ? 0x1EFFFFFF : 0x10FFFFFF);
         if (accent > 0f) {
-            roundRect(c, x, y, w, h, CORNER, withAlpha(accent(), Math.round(0x38 * accent)));
-            roundBorder(c, x, y, w, h, CORNER, withAlpha(accent(), Math.round(0xC0 * accent)));
+            roundRect(c, x, y, w, h, cap(), withAlpha(accent(), Math.round((smooth() ? 0x50 : 0x38) * accent)));
+            roundBorder(c, x, y, w, h, cap(), withAlpha(accent(), Math.round(0xC0 * accent)));
         }
     }
 
     public static void slider(DrawContext c, int x, int y, int w, float t) {
+        if (smooth()) { // thin track, plain round knob
+            int at = Math.round((w - 10) * clamp01(t));
+            roundRect(c, x, y + 1, w, 4, 2, 0x33FFFFFF);
+            roundGradient(c, x, y + 1, at + 5, 4, 2, accent(), accent2(), false);
+            roundRect(c, x + at, y - 2, 10, 10, 5, 0xFFFFFFFF);
+            return;
+        }
         roundRect(c, x, y, w, 6, 3, 0x33FFFFFF);
         int filled = Math.max(4, (int) (w * Math.max(0f, Math.min(1f, t))));
         roundGradient(c, x, y, filled, 6, 3, accent(), accent2(), false);

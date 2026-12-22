@@ -64,10 +64,64 @@ public final class WorldOverlayRenderer {
             drawBox(matrices, consumers, box.expand(0.002), camPos, cfg.blockOverlayColor);
         }
 
+        if (cfg.lootBeams) {
+            drawLootBeams(matrices, consumers, camPos, cfg, mc);
+        }
+        if (!Extras.RINGS.isEmpty()) {
+            drawRings(matrices, consumers, camPos, cfg);
+        }
+
         if (cfg.popChams) {
             drawPopChams(matrices, consumers, camPos, cfg);
         } else if (!POPS.isEmpty()) {
             POPS.clear();
+        }
+    }
+
+    /** A colored beam on dropped items of at least uncommon rarity, fading out towards the top. */
+    private static void drawLootBeams(MatrixStack matrices, VertexConsumerProvider consumers, Vec3d camPos,
+                                      dev.aero.client.config.ClientConfig cfg, MinecraftClient mc) {
+        var buffer = consumers.getBuffer(RenderLayers.lines());
+        float delta = mc.getRenderTickCounter().getTickProgress(false);
+        for (Entity e : mc.world.getEntities()) {
+            if (!(e instanceof net.minecraft.entity.ItemEntity item)) {
+                continue;
+            }
+            var rarity = item.getStack().getRarity();
+            if (rarity == net.minecraft.util.Rarity.COMMON && !cfg.lootBeamsAll) {
+                continue;
+            }
+            Integer rgb = rarity.getFormatting().getColorValue();
+            Vec3d p = e.getLerpedPos(delta).subtract(camPos);
+            int parts = 6;
+            for (int i = 0; i < parts; i++) {
+                float y1 = (float) p.y + 0.1f + cfg.lootBeamHeight * i / parts;
+                line(matrices.peek(), buffer, (float) p.x, y1, (float) p.z, (float) p.x, y1 + cfg.lootBeamHeight / parts, (float) p.z,
+                        0, 1, 0, (Math.round(230f * (parts - i) / parts) << 24) | (rgb == null ? 0xFFFFFF : rgb), 5f);
+            }
+        }
+    }
+
+    /** Jump Circles: a ring on the ground that grows and fades. */
+    private static void drawRings(MatrixStack matrices, VertexConsumerProvider consumers, Vec3d camPos,
+                                  dev.aero.client.config.ClientConfig cfg) {
+        var buffer = consumers.getBuffer(RenderLayers.lines());
+        long now = System.currentTimeMillis();
+        for (Extras.Ring r : Extras.RINGS) {
+            float t = Math.min(1f, (now - r.at()) / (float) Extras.RING_MS);
+            float radius = cfg.jumpCircleSize * (1f - (1f - t) * (1f - t));
+            int color = (Math.round(255 * (1f - t)) << 24) | (cfg.jumpCircleColor & 0xFFFFFF);
+            float y = (float) (r.pos().y - camPos.y);
+            float cx = (float) (r.pos().x - camPos.x);
+            float cz = (float) (r.pos().z - camPos.z);
+            for (int i = 0; i < 40; i++) {
+                double a = Math.PI * 2 * i / 40;
+                double b = Math.PI * 2 * (i + 1) / 40;
+                double m = (a + b) / 2;
+                line(matrices.peek(), buffer, cx + (float) Math.cos(a) * radius, y, cz + (float) Math.sin(a) * radius,
+                        cx + (float) Math.cos(b) * radius, y, cz + (float) Math.sin(b) * radius,
+                        (float) -Math.sin(m), 0, (float) Math.cos(m), color, 3f);
+            }
         }
     }
 

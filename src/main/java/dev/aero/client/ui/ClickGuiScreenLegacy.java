@@ -483,7 +483,7 @@ public class ClickGuiScreenLegacy extends Screen {
     }
 
     private void drawSidebar(DrawContext c, int mx, int my) {
-        UiDraw.roundRect(c, ox + 1, oy + 1, SIDEBAR - 1, PH - 2, 6, 0x33000000);
+        UiDraw.roundRect(c, ox + 1, oy + 1, SIDEBAR - 1, PH - 2, 8, 0x33000000);
         c.fill(ox + SIDEBAR, oy + 1, ox + SIDEBAR + 1, oy + PH - 1, 0x1AFFFFFF);
         UiDraw.aeroMark(c, ox + 25, oy + 14, 15, UiDraw.accent());
         c.getMatrices().pushMatrix();
@@ -500,7 +500,7 @@ public class ClickGuiScreenLegacy extends Screen {
             boolean on = i == cur;
             boolean hover = inside(mx, my, ox + 8, y, SIDEBAR - 16, NAV_H - 4);
             if (hover && !on) {
-                UiDraw.roundRect(c, ox + 8, y, SIDEBAR - 16, NAV_H - 4, 6, UiDraw.HOVER);
+                UiDraw.roundRect(c, ox + 8, y, SIDEBAR - 16, NAV_H - 4, 9, UiDraw.HOVER);
             }
             LineIcons.draw(c, NAV[i].icon(), ox + 15, y + 6, 11, on ? UiDraw.accent() : hover ? TEXT : MUTED);
             Text label = on ? Text.literal(NAV[i].label()).formatted(Formatting.BOLD) : Text.literal(NAV[i].label());
@@ -714,7 +714,7 @@ public class ClickGuiScreenLegacy extends Screen {
 
     private void bar(int x, int y, int w, String label, int maxLabel) {
         if (g != null) {
-            UiDraw.roundRect(g, x, y, w, BAR_H, 4, inside(mx, my, x, y, w, BAR_H) ? 0x26FFFFFF : 0x18FFFFFF);
+            UiDraw.roundRect(g, x, y, w, BAR_H, UiDraw.smooth() ? 8 : 4, inside(mx, my, x, y, w, BAR_H) ? 0x26FFFFFF : 0x18FFFFFF);
             g.drawText(textRenderer, fit(label, maxLabel), x + 7, y + 6, TEXT, false);
         }
     }
@@ -1053,18 +1053,24 @@ public class ClickGuiScreenLegacy extends Screen {
      * choice / empty) rather than literally replaying the shipped default value.
      */
     private static void resetModule(Module module) {
-        module.setEnabled(false);
+        Module fresh = new dev.aero.client.module.Modules(new dev.aero.client.config.ClientConfig()).all.stream()
+                .filter(m -> m.name.equals(module.name)).findFirst().orElse(null);
+        if (fresh == null) {
+            return;
+        }
+        module.setEnabled(fresh.enabled());
         for (Module.Setting setting : module.settings) {
+            Module.Setting def = fresh.settings.stream()
+                    .filter(d -> d.kind == setting.kind && d.name.equals(setting.name) && java.util.Objects.equals(d.tab, setting.tab)
+                            && java.util.Objects.equals(d.nestUnder, setting.nestUnder)).findFirst().orElse(null);
+            if (def == null) {
+                continue;
+            }
             switch (setting.kind) {
-                case BOOL -> setting.boolSet.accept(false);
-                case INT -> setting.intSet.set(setting.min);
-                case FLOAT -> setting.floatSet.accept(setting.fMin);
-                case CHOICE -> {
-                    if (setting.choices != null && setting.choices.length > 0) {
-                        setting.choiceSet.accept(setting.choices[0]);
-                    }
-                }
-                case TEXT -> setting.choiceSet.accept("");
+                case BOOL -> setting.boolSet.accept(def.boolGet.getAsBoolean());
+                case INT, COLOR, KEY -> setting.intSet.set(def.intGet.get());
+                case FLOAT -> setting.floatSet.accept(def.floatGet.getAsDouble());
+                case CHOICE, TEXT -> setting.choiceSet.accept(def.choiceGet.get());
                 default -> {
                 }
             }

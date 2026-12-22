@@ -68,7 +68,11 @@
     "DrawContextDurabilityMixin",
     "MinecraftClientSessionAccessor",
     "PackEntryMixin",
-    "PackOrganizerAccessor"
+    "PackOrganizerAccessor",
+    "ItemEntityRendererMixin",
+    "HideGrassMixin",
+    "EnchantmentMixin",
+    "DropGuardMixin"
   ],
   "injectors": {
     "defaultRequire": 0

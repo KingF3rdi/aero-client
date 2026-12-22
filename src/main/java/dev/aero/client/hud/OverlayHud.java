@@ -276,6 +276,7 @@ public final class OverlayHud {
         if (cfg.motionBlur) {
             renderMotionBlur(context, mc, cfg, sw, sh);
         }
+        ExtraHud.render(context, mc, cfg, sw, sh);
     }
 
     private static void drawCrosshairOverlay(DrawContext context, MinecraftClient mc, ClientConfig cfg, int sw, int sh) {
@@ -754,7 +755,7 @@ public final class OverlayHud {
         return false;
     }
 
-    private static void hudLine(DrawContext context, MinecraftClient mc, ClientConfig cfg, int x, int y, String line) {
+    static void hudLine(DrawContext context, MinecraftClient mc, ClientConfig cfg, int x, int y, String line) {
         hudLine(context, mc, cfg, x, y, line, cfg.panelShadow);
     }
 

@@ -41,6 +41,8 @@ public final class DevShot {
                 buildCullSteps();
             } else if (System.getProperty("aero.bench") != null) {
                 buildBenchSteps();
+            } else if (System.getProperty("aero.extras") != null) {
+                buildExtraSteps();
             } else if (System.getProperty("aero.hats") != null) {
                 buildHatSteps();
             } else if (System.getProperty("aero.trails") != null) {
@@ -421,6 +423,122 @@ public final class DevShot {
         }
     }
 
+    /** The modules drawn by ExtraHud and Extras: -Daero.world=1 -Daero.extras=1. */
+    private static void buildExtraSteps() {
+        STEPS.add(new Step("extra_setup", () -> {
+            var mc = MinecraftClient.getInstance();
+            var c = AeroClient.CONFIG;
+            var p = mc.player;
+            boolean before = AeroClient.MODULES.all.get(0).enabled();
+            var boost = AeroClient.MODULES.all.get(0);
+            boost.setEnabled(true);
+            c.noFog = true;
+            boost.setEnabled(false);
+            boolean off = !boost.enabled() && !c.noFog && !c.uiBoost && !c.autoMaxFps;
+            boost.setEnabled(true);
+            log(mc, "CHECK fps toggle: before=" + before + " off=" + off + " restored=" + (boost.enabled() && c.noFog && c.uiBoost && c.autoMaxFps));
+            c.noFog = false;
+            c.hideDroppedItems = false;
+            c.hideTnt = false;
+            p.setYaw(0);
+            p.setPitch(25);
+            p.networkHandler.sendChatCommand("gamemode survival");
+            p.networkHandler.sendChatCommand("time set noon");
+            p.networkHandler.sendChatCommand("summon villager ~ ~ ~2 {NoAI:1b}");
+            p.networkHandler.sendChatCommand("give @s ender_pearl 40");
+            p.networkHandler.sendChatCommand("give @s diamond_sword[enchantments={sharpness:5}]");
+        }, 60));
+        STEPS.add(new Step("extra_hud", () -> {
+            var mc = MinecraftClient.getInstance();
+            var c = AeroClient.CONFIG;
+            for (var w : dev.aero.client.hud.ExtraHud.Widget.values()) {
+                w.set(c, true);
+            }
+            c.hitSound = true;
+            c.hitParticles = true;
+            c.hitParticleType = "Hearts";
+            c.lowHealth = true;
+            c.smoothHotbar = true;
+            Extras.streak = 3;
+            for (var e : mc.world.getEntities()) {
+                if (e instanceof net.minecraft.entity.passive.VillagerEntity) {
+                    mc.interactionManager.attackEntity(mc.player, e);
+                }
+            }
+            mc.player.getItemCooldownManager().set(new net.minecraft.item.ItemStack(net.minecraft.item.Items.ENDER_PEARL), 100);
+            mc.player.setHealth(4f);
+            mc.player.networkHandler.sendChatCommand("damage @s 14");
+            log(mc, "CHECK reach=" + Extras.lastReach + " target=" + Extras.target());
+        }, 6));
+        STEPS.add(new Step("extra_hotbar_mid", () -> MinecraftClient.getInstance().player.getInventory().setSelectedSlot(8), 1));
+        STEPS.add(new Step("extra_drops", () -> {
+            var mc = MinecraftClient.getInstance();
+            var c = AeroClient.CONFIG;
+            c.lowHealth = false;
+            c.itemPhysics = true;
+            c.lootBeams = true;
+            c.tntTimer = true;
+            c.enchantNumbers = true;
+            var n = mc.player.networkHandler;
+            for (var w : dev.aero.client.hud.ExtraHud.Widget.values()) {
+                w.set(c, false);
+            }
+            n.sendChatCommand("kill @e[type=villager]");
+            n.sendChatCommand("gamemode creative");
+            n.sendChatCommand("fill ~-6 ~-1 ~-3 ~6 ~-1 ~12 grass_block");
+            n.sendChatCommand("fill ~-6 ~ ~-3 ~6 ~8 ~12 air");
+            n.sendChatCommand("fill ~-6 ~ ~7 ~6 ~ ~8 short_grass");
+            n.sendChatCommand("fill ~-6 ~ ~9 ~6 ~ ~9 poppy");
+            n.sendChatCommand("summon item ~1 ~1 ~3 {Item:{id:\"minecraft:totem_of_undying\",count:1}}");
+            n.sendChatCommand("summon item ~-1 ~1 ~3 {Item:{id:\"minecraft:diamond_sword\",count:1}}");
+            n.sendChatCommand("summon item ~ ~1 ~3 {Item:{id:\"minecraft:enchanted_golden_apple\",count:40}}");
+            n.sendChatCommand("summon item ~-2 ~1 ~3 {Item:{id:\"minecraft:obsidian\",count:1}}");
+            n.sendChatCommand("summon tnt ~2 ~ ~4 {fuse:95}");
+            for (int i = 0; i < 9; i++) {
+                if (mc.player.getInventory().getStack(i).isOf(net.minecraft.item.Items.DIAMOND_SWORD)) {
+                    mc.player.getInventory().setSelectedSlot(i);
+                }
+            }
+            mc.player.setPitch(30);
+            var st = mc.player.getMainHandStack();
+            log(mc, "CHECK tooltip " + st.getTooltip(net.minecraft.item.Item.TooltipContext.create(mc.world), mc.player,
+                    net.minecraft.item.tooltip.TooltipType.BASIC));
+            c.dropGuard = true;
+            log(mc, "CHECK drop 1st=" + mc.player.dropSelectedItem(false) + " 2nd=" + mc.player.dropSelectedItem(false));
+        }, 40));
+        STEPS.add(new Step("extra_drops2", () -> MinecraftClient.getInstance().inGameHud.getChatHud().clear(false), 10));
+        STEPS.add(new Step("extra_drops_vanilla", () -> AeroClient.CONFIG.itemPhysics = false, 5));
+        STEPS.add(new Step("extra_drops_big", () -> {
+            AeroClient.CONFIG.itemPhysics = true;
+            AeroClient.CONFIG.itemScale = 2.5f;
+            AeroClient.CONFIG.lootBeams = false;
+        }, 5));
+        STEPS.add(new Step("extra_grass_before", () -> MinecraftClient.getInstance().player.setPitch(10), 90));
+        STEPS.add(new Step("extra_grass_fog", () -> {
+            var c = AeroClient.CONFIG;
+            c.hideGrass = true;
+            c.hideFlowers = true;
+            c.customFog = true;
+            c.customFogColor = 0xFFB060E0;
+            c.customFogDistance = 60;
+            c.chatHeads = true;
+            c.jumpCircles = true;
+            MinecraftClient.getInstance().player.networkHandler.sendChatMessage("hello chat heads");
+        }, 60));
+        STEPS.add(new Step("extra_jump", () -> {
+            var mc = MinecraftClient.getInstance();
+            mc.options.setPerspective(Perspective.THIRD_PERSON_BACK);
+            mc.player.setPitch(35);
+            mc.player.getAbilities().flying = false;
+            mc.player.jump();
+        }, 7));
+        STEPS.add(new Step("extra_afk", () -> {
+            var c = AeroClient.CONFIG;
+            c.afkScreen = true;
+            c.afkMinutes = 0;
+        }, 60));
+    }
+
     private static void buildBenchSteps() {
         STEPS.add(new Step("bench_world", () -> {
             var mc = MinecraftClient.getInstance();
@@ -607,7 +725,7 @@ public final class DevShot {
 
     private static int stage = -1;
     private static ClickGuiModern gui;
-    private static final String[] NAMES = {"a_modules", "b_totem", "b2_crosshair", "b3_active", "c_search", "d_wardrobe", "d2_wings", "w_bat", "w_butterfly", "w_mech", "w_crystal",
+    private static final String[] NAMES = System.getProperty("aero.names") != null ? System.getProperty("aero.names").split(",") : new String[]{"a_modules", "b_totem", "b2_crosshair", "b3_active", "c_search", "d_wardrobe", "d2_wings", "w_bat", "w_butterfly", "w_mech", "w_crystal",
             "w_neon", "w_phoenix", "w_seraph", "w_phantom", "x_kasa", "x_wizard", "x_tophat", "x_santa", "x_headphones", "d3_trails", "e_store", "f_rewards",
             "g_badges", "h_friends", "i_profiles", "i2_settings", "i3_design", "i4_rainy", "j_title", "k_conflicts", "l_items"};
 
@@ -669,6 +787,15 @@ public final class DevShot {
         String step = NAMES[stage];
         if (mc.currentScreen != gui && !step.matches("[jkl]_.*")) { // a stray real click may have left the menu
             mc.setScreen(gui);
+        }
+        if (step.startsWith("m_")) { // any module by name, with _ for spaces
+            gui.debugSelectByName(step.substring(2).replace('_', ' '));
+            return;
+        }
+        if (step.startsWith("style_")) {
+            AeroClient.CONFIG.buttonStyle = step.substring(6);
+            gui.debugTab(3, 0);
+            return;
         }
         if (step.startsWith("x_")) { // hats
             Cosmetics.equip(Cosmetics.Kind.WINGS, "none");

@@ -14,6 +14,7 @@ public class ClientPlayerInteractionManagerMixin {
     @Inject(method = {"attackEntity", "attack"}, at = @At("TAIL"), require = 0)
     private void aero$crystal(PlayerEntity player, Entity target, CallbackInfo ci) {
         Optimizer.onAttackEntity(target);
+        dev.aero.client.Extras.onAttack(player, target);
         if (target instanceof PlayerEntity victim && player != null) {
             String held = player.getMainHandStack().getItem().toString().toLowerCase();
             boolean axe = (held.contains("_axe") || held.endsWith(":axe")) && !held.contains("pickaxe");

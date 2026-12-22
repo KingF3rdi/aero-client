@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
  * small icon drawn as 10-20 separate DrawContext.fill() calls costs 10-20 GUI elements, and every
  * element is intersection-tested against the ones already added (see RoundRectState).
  */
-final class FillBatch {
+public final class FillBatch {
     private final DrawContext c;
     private int[] d = new int[5 * 20];
     private int n;
@@ -24,11 +24,11 @@ final class FillBatch {
     private int maxX = Integer.MIN_VALUE;
     private int maxY = Integer.MIN_VALUE;
 
-    FillBatch(DrawContext c) {
+    public FillBatch(DrawContext c) {
         this.c = c;
     }
 
-    void fill(int x1, int y1, int x2, int y2, int color) {
+    public void fill(int x1, int y1, int x2, int y2, int color) {
         if ((color >>> 24) == 0 || x1 == x2 || y1 == y2) {
             return;
         }
@@ -46,7 +46,7 @@ final class FillBatch {
         maxY = Math.max(maxY, Math.max(y1, y2));
     }
 
-    void flush() {
+    public void flush() {
         if (n == 0) {
             return;
         }

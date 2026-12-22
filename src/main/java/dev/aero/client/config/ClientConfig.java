@@ -405,8 +405,69 @@ public class ClientConfig {
     public boolean badgeChat = true;
     public float nametagYOffset = 0f;
     public boolean autoMaxFps = true;
+    /** Shape style of the menu's buttons, switches and sliders: "Pixel" or "Smooth". */
+    public String buttonStyle = "Pixel";
     public java.util.Map<String, Integer> cosmeticVariant = new java.util.HashMap<>();
 
+    /** Switches that were on when FPS Boost was last turned off, so turning it on brings them back. */
+    public java.util.Set<String> fpsSaved = new java.util.HashSet<>();
+
+    // Modules drawn by ExtraHud; hudPos holds the dragged positions by Widget name.
+    public java.util.Map<String, int[]> hudPos = new java.util.HashMap<>();
+    public boolean targetHud = false;
+    public boolean targetPlayersOnly = false;
+    public int targetSeconds = 4;
+    public boolean cooldownHud = false;
+    public boolean reachHud = false;
+    public boolean killstreakHud = false;
+    public boolean directionHud = false;
+    public boolean itemCounter = false;
+    public boolean frameMonitor = false;
+    public boolean lowHealth = false;
+    public int lowHealthAt = 3;
+    public boolean lowHealthPulse = true;
+    public int lowHealthColor = 0xFFFF2020;
+    public boolean afkScreen = false;
+    public int afkMinutes = 3;
+
+    public boolean tntTimer = false;
+    public boolean hitSound = false;
+    public String hitSoundType = "Ding";
+    public float hitSoundVolume = 60f;
+    public float hitSoundPitch = 1f;
+    public boolean hitParticles = false;
+    public String hitParticleType = "Crit";
+    public int hitParticleAmount = 10;
+    public boolean smoothHotbar = false;
+    public boolean customFog = false;
+    public int customFogColor = 0xFF8FB4E0;
+    public int customFogDistance = 96;
+    public boolean itemPhysics = false;
+    public boolean itemFlat = true;
+    public float itemScale = 1f;
+    public boolean lootBeams = false;
+    public boolean lootBeamsAll = false;
+    public float lootBeamHeight = 3f;
+    public boolean hideGrass = false;
+    public boolean hideFlowers = false;
+    public boolean jumpCircles = false;
+    public int jumpCircleColor = 0xFF4F8EFF;
+    public float jumpCircleSize = 1.2f;
+    public boolean enchantNumbers = false;
+    public boolean dropGuard = false;
+    public boolean dropGuardAll = false;
+    public boolean chatHeads = false;
+    public boolean commandKeys = false;
+    public int cmdKey1 = -1;
+    public int cmdKey2 = -1;
+    public int cmdKey3 = -1;
+    public int cmdKey4 = -1;
+    public String cmdText1 = "/spawn";
+    public String cmdText2 = "/home";
+    public String cmdText3 = "/tpaccept";
+    public String cmdText4 = "";
+
+    /** FPS Boost "No ambient particles" (drips, ash, spores, bubbles, campfire smoke). */
     public boolean fpsBoost = false;
     public boolean noShadows = false;
     public boolean noGlint = false;
@@ -663,6 +724,7 @@ public class ClientConfig {
         copy.discordClientId = "";
         copy.autoTextMessage = "gg";
         copy.autoTextChatTrigger = "";
+        copy.cmdText1 = copy.cmdText2 = copy.cmdText3 = copy.cmdText4 = "";
         copy.soundControllerFilter = "";
         copy.equippedCape = "none";
         copy.equippedBadge = "none";
@@ -691,6 +753,18 @@ public class ClientConfig {
         cfg.equippedBadge = equippedBadge;
         cfg.equippedKillEffect = equippedKillEffect;
         cfg.equippedMace = equippedMace;
+        cfg.commandKeys = commandKeys;
+        cfg.cmdKey1 = cmdKey1;
+        cfg.cmdKey2 = cmdKey2;
+        cfg.cmdKey3 = cmdKey3;
+        cfg.cmdKey4 = cmdKey4;
+        cfg.cmdText1 = cmdText1; // never run commands somebody else wrote
+        cfg.cmdText2 = cmdText2;
+        cfg.cmdText3 = cmdText3;
+        cfg.cmdText4 = cmdText4;
+        if (cfg.hudPos == null) {
+            cfg.hudPos = new HashMap<>();
+        }
         cfg.cosmeticVariant = cosmeticVariant;
         if (cfg.moduleStyles == null) {
             cfg.moduleStyles = new HashMap<>();

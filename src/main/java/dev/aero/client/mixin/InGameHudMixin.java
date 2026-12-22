@@ -49,6 +49,28 @@ public class InGameHudMixin {
         }
     }
 
+    @org.spongepowered.asm.mixin.Unique
+    private static float aero$slot;
+    @org.spongepowered.asm.mixin.Unique
+    private static long aero$slotAt;
+
+    /** Smooth Hotbar: the selection frame glides to the new slot (ordinal 1 = the selection texture). */
+    @org.spongepowered.asm.mixin.injection.ModifyArg(method = "renderHotbar", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/gui/DrawContext;drawGuiTexture(Lcom/mojang/blaze3d/pipeline/RenderPipeline;Lnet/minecraft/util/Identifier;IIII)V", ordinal = 1),
+            index = 2, require = 0)
+    private int aero$smoothSlot(int x) {
+        var p = net.minecraft.client.MinecraftClient.getInstance().player;
+        if (AeroClient.CONFIG == null || !AeroClient.CONFIG.smoothHotbar || p == null) {
+            return x;
+        }
+        int slot = p.getInventory().getSelectedSlot();
+        long now = System.nanoTime();
+        float dt = Math.min(0.1f, (now - aero$slotAt) / 1.0e9f);
+        aero$slotAt = now;
+        aero$slot += (slot - aero$slot) * (1f - (float) Math.exp(-dt * 22f));
+        return x + Math.round((aero$slot - slot) * 20f);
+    }
+
     private static boolean aero$boostOverlays() {
         return AeroClient.CONFIG != null && AeroClient.CONFIG.uiBoost && AeroClient.CONFIG.uiBoostOverlays;
     }

@@ -166,6 +166,17 @@ final class SettingsPanel {
         y = swatches(x + 2, y + 2, Themes.SOLID, c);
         y = swatches(x + 2, y, Themes.GRADIENT, c);
 
+        y = header(x, y + 4, w, "Buttons");
+        y = row(x, y, w, "Button style", "Smooth: rounder, finer corners, switches and sliders", 130, (rx, ry) -> {
+            for (int i = 0; i < 2; i++) {
+                String style = i == 0 ? "Pixel" : "Smooth";
+                if (button(rx - 122 + i * 62, ry, 60, style, style.equals(c.buttonStyle))) {
+                    c.buttonStyle = style;
+                    c.save();
+                }
+            }
+        });
+
         y = header(x, y + 4, w, "Background");
         y = toggle(x, y, w, "Rain", "Falls behind the menu, tinted with your accent", () -> c.menuRain, v -> c.menuRain = v);
         int gy = y;

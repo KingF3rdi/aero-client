@@ -27,6 +27,18 @@ public class EntityRendererMixin {
         }
     }
 
+    /** TNT Timer: the seconds left as a nametag, so walls hide it like any other tag. */
+    @Inject(method = "updateRenderState(Lnet/minecraft/entity/Entity;Lnet/minecraft/client/render/entity/state/EntityRenderState;F)V",
+            at = @At("TAIL"), require = 0)
+    private void aero$tntTimer(Entity entity, EntityRenderState state, float tickProgress, CallbackInfo ci) {
+        if (AeroClient.CONFIG != null && AeroClient.CONFIG.tntTimer && entity instanceof net.minecraft.entity.TntEntity tnt) {
+            float s = Math.max(0f, tnt.getFuse() - tickProgress) / 20f;
+            state.displayName = net.minecraft.text.Text.literal(String.format(java.util.Locale.ROOT, "%.1fs", s))
+                    .withColor(s > 2f ? 0x55D66B : s > 1f ? 0xFFB03A : 0xFF5555);
+            state.nameLabelPos = new net.minecraft.util.math.Vec3d(0, entity.getHeight(), 0);
+        }
+    }
+
     @Inject(method = "renderLabelIfPresent", at = @At("HEAD"), require = 0)
     private void aero$scale(EntityRenderState state, MatrixStack matrices, OrderedRenderCommandQueue queue,
                              CameraRenderState cameraState, CallbackInfo ci) {

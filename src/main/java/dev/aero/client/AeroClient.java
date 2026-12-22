@@ -229,6 +229,7 @@ public class AeroClient implements ClientModInitializer {
             dev.aero.client.Visuals.tickZoom();
             dev.aero.client.Visuals.tickAutoText(client);
             SaturationFx.tick(client);
+            Extras.tick(client);
             DiscordRpc.tick();
         } catch (Throwable ignored) {
         }

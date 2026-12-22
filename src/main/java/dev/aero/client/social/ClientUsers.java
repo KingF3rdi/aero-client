@@ -199,7 +199,7 @@ public final class ClientUsers {
         return done[0] ? out : message;
     }
 
-    private static int indexOfWord(String s, String word) {
+    public static int indexOfWord(String s, String word) {
         int from = 0;
         while (true) {
             int i = s.indexOf(word, from);

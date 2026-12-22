@@ -63,6 +63,11 @@ public class HudLayoutScreen extends Screen {
         elems.add(new Elem("Totem Counter", () -> c.totemCounter && c.totemHud, v -> c.totemHud = v,
                 () -> c.totemX > 0 ? c.totemX : width / 2 + 98, v -> c.totemX = v,
                 () -> c.totemY > 0 ? c.totemY : height - 19, v -> c.totemY = v));
+        for (var w : dev.aero.client.hud.ExtraHud.Widget.values()) {
+            elems.add(new Elem(w.label, () -> w.on(c), v -> w.set(c, v),
+                    () -> w.x(c, width), v -> c.hudPos.put(w.name(), new int[]{v, w.y(c, height)}),
+                    () -> w.y(c, height), v -> c.hudPos.put(w.name(), new int[]{w.x(c, width), v})));
+        }
     }
 
     private int chipW(Elem e) {

@@ -10,26 +10,57 @@ public final class Modules {
     public final List<Module> all = new ArrayList<>();
 
     public Modules() {
-        ClientConfig c = AeroClient.CONFIG;
+        this(AeroClient.CONFIG);
+    }
 
-        add(new Module("FPS Boost", "Master switch for extra FPS cuts", Category.PERFORMANCE,
-                () -> c.fpsBoost, v -> c.fpsBoost = v));
-        add(new Module("UI Boost", "Cheaper in-game UI: skips vignette/portal/nausea/pumpkin overlays and toasts", Category.PERFORMANCE,
-                () -> c.uiBoost, v -> c.uiBoost = v)
-                .setting("Skip screen overlays", () -> c.uiBoostOverlays, v -> c.uiBoostOverlays = v)
-                .setting("Skip toasts", () -> c.uiBoostToasts, v -> c.uiBoostToasts = v));
-        add(new Module("Max FPS", "Unlocks the frame cap, turns V-Sync and entity shadows off and lowers biome blend on every start", Category.PERFORMANCE,
-                () -> c.autoMaxFps, v -> c.autoMaxFps = v));
-        add(new Module("Particle Limit", "Caps world particles for more FPS", Category.PERFORMANCE,
-                () -> c.particleLimiter, v -> c.particleLimiter = v)
-                .setting("Max", () -> c.maxParticles, v -> c.maxParticles = v, 10, 400));
-        add(new Module("No Explosions", "Skip explosion and flash particles", Category.PERFORMANCE,
-                () -> c.noExplosions, v -> c.noExplosions = v));
-        add(new Module("No Fireworks", "Skip firework particles", Category.PERFORMANCE,
-                () -> c.noFireworks, v -> c.noFireworks = v));
-        add(new Module("Entity Distance", "Stops rendering far entities", Category.PERFORMANCE,
-                () -> c.entityDistance, v -> c.entityDistance = v)
-                .setting("Range", () -> c.entityRange, v -> c.entityRange = v, 16, 128));
+    /** Modules over any config; a fresh one gives every setting's default (Reset module). */
+    public Modules(ClientConfig c) {
+
+        // Everything that only cuts drawing work is one module: it is on while any of its switches is on.
+        Module[] boost = new Module[1];
+        boost[0] = new Module("FPS Boost", "Every FPS switch in one place, sorted by tabs", Category.PERFORMANCE,
+                () -> anySwitch(boost[0]), v -> setSwitches(c, boost[0], v))
+                .setting("Unlock frame rate on start", () -> c.autoMaxFps, v -> c.autoMaxFps = v).tabLast("Basics")
+                .setting("Fast graphics", () -> c.fastGraphics, v -> c.fastGraphics = v).tabLast("Basics")
+                .setting("Limit render distance", () -> c.renderDistanceOverride, v -> c.renderDistanceOverride = v).tabLast("Basics")
+                .setting("Render distance", () -> c.renderDistanceValue, v -> c.renderDistanceValue = v, 2, 32).nestLast("Limit render distance").tabLast("Basics")
+                .setting("No view bobbing", () -> c.noBobbing, v -> c.noBobbing = v).tabLast("Basics")
+                .setting("No weather and cave sounds", () -> c.soundCut, v -> c.soundCut = v).tabLast("Basics")
+                .setting("Limit particles", () -> c.particleLimiter, v -> c.particleLimiter = v).tabLast("Particles")
+                .setting("Most per second", () -> c.maxParticles, v -> c.maxParticles = v, 10, 400).nestLast("Limit particles").tabLast("Particles")
+                .setting("No ambient particles", () -> c.fpsBoost, v -> c.fpsBoost = v).tabLast("Particles")
+                .setting("No explosions", () -> c.noExplosions, v -> c.noExplosions = v).tabLast("Particles")
+                .setting("No fireworks", () -> c.noFireworks, v -> c.noFireworks = v).tabLast("Particles")
+                .setting("No block breaking", () -> c.noBreakParticles, v -> c.noBreakParticles = v).tabLast("Particles")
+                .setting("No potion swirls", () -> c.noPotionParticles, v -> c.noPotionParticles = v).tabLast("Particles")
+                .setting("No enchanting table", () -> c.hideEnchantParticles, v -> c.hideEnchantParticles = v).tabLast("Particles")
+                .setting("Limit entity distance", () -> c.entityDistance, v -> c.entityDistance = v).tabLast("Entities")
+                .setting("Entity range", () -> c.entityRange, v -> c.entityRange = v, 16, 128).nestLast("Limit entity distance").tabLast("Entities")
+                .setting("No shadows", () -> c.noShadows, v -> c.noShadows = v).tabLast("Entities")
+                .setting("Hide far dropped items", () -> c.itemLimiter, v -> c.itemLimiter = v).tabLast("Entities")
+                .setting("Hide all dropped items", () -> c.hideDroppedItems, v -> c.hideDroppedItems = v).tabLast("Entities")
+                .setting("Hide far XP orbs", () -> c.hideXpOrbs, v -> c.hideXpOrbs = v).tabLast("Entities")
+                .setting("Hide armor stands", () -> c.hideArmorStands, v -> c.hideArmorStands = v).tabLast("Entities")
+                .setting("Hide frames and paintings", () -> c.hideFrames, v -> c.hideFrames = v).tabLast("Entities")
+                .setting("Hide chests, signs, banners", () -> c.hideTileEntities, v -> c.hideTileEntities = v).tabLast("Entities")
+                .setting("Hide falling blocks", () -> c.hideFalling, v -> c.hideFalling = v).tabLast("Entities")
+                .setting("Hide primed TNT", () -> c.hideTnt, v -> c.hideTnt = v).tabLast("Entities")
+                .setting("Hide projectiles", () -> c.hideProjectiles, v -> c.hideProjectiles = v).tabLast("Entities")
+                .setting("Hide passive mobs", () -> c.hidePassiveMobs, v -> c.hidePassiveMobs = v).tabLast("Entities")
+                .setting("Hide other players", () -> c.hideOtherPlayers, v -> c.hideOtherPlayers = v).tabLast("Entities")
+                .setting("No rain and snow", () -> c.noWeather, v -> c.noWeather = v).tabLast("World")
+                .setting("No lightning", () -> c.noLightning, v -> c.noLightning = v).tabLast("World")
+                .setting("No clouds", () -> c.cloudsOff, v -> c.cloudsOff = v).tabLast("World")
+                .setting("No fog", () -> c.noFog, v -> c.noFog = v).tabLast("World")
+                .setting("No sky", () -> c.hideSky, v -> c.hideSky = v).tabLast("World")
+                .setting("No stars", () -> c.hideStars, v -> c.hideStars = v).tabLast("World")
+                .setting("No beacon beams", () -> c.noBeacons, v -> c.noBeacons = v).tabLast("World")
+                .setting("No enchantment glint", () -> c.noGlint, v -> c.noGlint = v).tabLast("World")
+                .setting("Skip screen overlays", () -> c.uiBoost && c.uiBoostOverlays, v -> uiBoost(c, v, c.uiBoost && c.uiBoostToasts)).tabLast("Screen")
+                .setting("Skip toasts", () -> c.uiBoost && c.uiBoostToasts, v -> uiBoost(c, c.uiBoost && c.uiBoostOverlays, v)).tabLast("Screen")
+                .setting("Plain module list", () -> c.fastHud, v -> c.fastHud = v).tabLast("Screen")
+                .setting("Hide boss bar", () -> c.hideBossBar, v -> c.hideBossBar = v).tabLast("Screen");
+        add(boost[0]);
         add(new Module("Aggressive Culling", "Skips entities and block entities hidden behind solid blocks", Category.PERFORMANCE,
                 () -> c.aggressiveCulling, v -> c.aggressiveCulling = v)
                 .setting("Block entities", () -> c.cullBlockEntities, v -> c.cullBlockEntities = v)
@@ -37,71 +68,10 @@ public final class Modules {
                 .setting("Min distance", () -> c.cullMinDistance, v -> c.cullMinDistance = v, 4, 32));
         add(new Module("Ping Boost", "Low-delay connection and a high-priority network thread (applies on the next server join)", Category.PERFORMANCE,
                 () -> c.pingBoost, v -> c.pingBoost = v));
-        add(new Module("No Weather", "Skips rain and thunder rendering", Category.PERFORMANCE,
-                () -> c.noWeather, v -> c.noWeather = v));
-        add(new Module("No Clouds", "Does not render clouds", Category.PERFORMANCE,
-                () -> c.cloudsOff, v -> c.cloudsOff = v));
-        add(new Module("No Fog", "Removes water and terrain fog", Category.PERFORMANCE,
-                () -> c.noFog, v -> c.noFog = v));
-        add(new Module("No Shadows", "Skip entity ground shadows", Category.PERFORMANCE,
-                () -> c.noShadows, v -> c.noShadows = v));
-        add(new Module("No Glint", "Skip enchantment glint", Category.PERFORMANCE,
-                () -> c.noGlint, v -> c.noGlint = v));
-        add(new Module("No Beacons", "Skip beacon beam rendering", Category.PERFORMANCE,
-                () -> c.noBeacons, v -> c.noBeacons = v));
-        add(new Module("Hide Frames", "Skip item frames and paintings", Category.PERFORMANCE,
-                () -> c.hideFrames, v -> c.hideFrames = v));
-        add(new Module("Hide Falling", "Skip falling-block entities", Category.PERFORMANCE,
-                () -> c.hideFalling, v -> c.hideFalling = v));
-        add(new Module("Hide XP Orbs", "Skip far experience orbs", Category.PERFORMANCE,
-                () -> c.hideXpOrbs, v -> c.hideXpOrbs = v));
-        add(new Module("No Lightning", "Skip lightning bolts", Category.PERFORMANCE,
-                () -> c.noLightning, v -> c.noLightning = v));
         add(new Module("Unfocused CPU", "Low FPS when the window is not focused", Category.PERFORMANCE,
                 () -> c.unfocusedCpu, v -> c.unfocusedCpu = v)
                 .setting("FPS", () -> c.unfocusedFps, v -> c.unfocusedFps = v, 5, 60)
                 .setting("Mute in background", () -> c.unfocusedMute, v -> c.unfocusedMute = v));
-        add(new Module("Hide Armor Stands", "Skip armor-stand models", Category.PERFORMANCE,
-                () -> c.hideArmorStands, v -> c.hideArmorStands = v));
-        add(new Module("Item Limit", "Skip far dropped items", Category.PERFORMANCE,
-                () -> c.itemLimiter, v -> c.itemLimiter = v));
-        add(new Module("Fast HUD", "Plain HUD without cards and shadows", Category.PERFORMANCE,
-                () -> c.fastHud, v -> c.fastHud = v));
-        add(new Module("No Bobbing", "No view bob when walking", Category.PERFORMANCE,
-                () -> c.noBobbing, v -> c.noBobbing = v));
-        add(new Module("No Chat BG", "Skip chat background fill", Category.PERFORMANCE,
-                () -> c.noChatBg, v -> c.noChatBg = v));
-        add(new Module("Hide Boss Bar", "Hides the boss health bar", Category.PERFORMANCE,
-                () -> c.hideBossBar, v -> c.hideBossBar = v));
-        add(new Module("Sound Cut", "Mutes weather and ambient noise", Category.PERFORMANCE,
-                () -> c.soundCut, v -> c.soundCut = v));
-        add(new Module("Render Distance Override", "Forces a lower render distance for more FPS", Category.PERFORMANCE,
-                () -> c.renderDistanceOverride, v -> c.renderDistanceOverride = v)
-                .setting("Distance", () -> c.renderDistanceValue, v -> c.renderDistanceValue = v, 2, 32));
-        add(new Module("Hide Other Players", "Skip rendering everyone except yourself", Category.PERFORMANCE,
-                () -> c.hideOtherPlayers, v -> c.hideOtherPlayers = v));
-        add(new Module("Hide Dropped Items", "Skip all dropped item entities", Category.PERFORMANCE,
-                () -> c.hideDroppedItems, v -> c.hideDroppedItems = v));
-        add(new Module("Hide TNT", "Skip primed TNT models", Category.PERFORMANCE,
-                () -> c.hideTnt, v -> c.hideTnt = v));
-        add(new Module("Hide Projectiles", "Skip arrows, pearls, snowballs", Category.PERFORMANCE,
-                () -> c.hideProjectiles, v -> c.hideProjectiles = v));
-        add(new Module("Hide Passive Mobs", "Skip cows, villagers, bees and similar", Category.PERFORMANCE,
-                () -> c.hidePassiveMobs, v -> c.hidePassiveMobs = v));
-        add(new Module("Hide Tile Entities", "Skip chests, signs, banners, skulls", Category.PERFORMANCE,
-                () -> c.hideTileEntities, v -> c.hideTileEntities = v));
-        add(new Module("Hide Sky", "Skip sky, sun and moon", Category.PERFORMANCE,
-                () -> c.hideSky, v -> c.hideSky = v));
-        add(new Module("Hide Stars", "Skip star rendering", Category.PERFORMANCE,
-                () -> c.hideStars, v -> c.hideStars = v));
-        add(new Module("No Break Particles", "Skip block-break dust", Category.PERFORMANCE,
-                () -> c.noBreakParticles, v -> c.noBreakParticles = v));
-        add(new Module("No Potion Particles", "Skip potion swirl particles", Category.PERFORMANCE,
-                () -> c.noPotionParticles, v -> c.noPotionParticles = v));
-        add(new Module("No Enchant Particles", "Skip enchanting-table motes", Category.PERFORMANCE,
-                () -> c.hideEnchantParticles, v -> c.hideEnchantParticles = v));
-        add(new Module("Fast Graphics", "Force Fast graphics for more FPS", Category.PERFORMANCE,
-                () -> c.fastGraphics, v -> c.fastGraphics = v));
 
         add(new Module("Interface Color", "Accent color of the Aero Client menus and HUD", Category.RENDER,
                 () -> true, v -> { })
@@ -122,7 +92,7 @@ public final class Modules {
                 () -> c.noVignette, v -> c.noVignette = v));
         add(new Module("Hide Scoreboard", "Hides the sidebar scoreboard", Category.RENDER,
                 () -> c.hideScoreboard, v -> c.hideScoreboard = v));
-        add(new Module("Clear Water", "No underwater overlay tint", Category.RENDER,
+        add(new Module("Clear Water", "No water or lava fog and overlay", Category.RENDER,
                 () -> c.cleanWater, v -> c.cleanWater = v));
         add(new Module("Hide Armor", "Hides worn armor models", Category.PLAYER,
                 () -> c.hideArmor, v -> c.hideArmor = v)
@@ -589,6 +559,84 @@ public final class Modules {
                 () -> c.soundController, v -> c.soundController = v)
                 .settingText("Sounds",
                         () -> c.soundControllerFilter, v -> c.soundControllerFilter = v));
+
+        // Fights
+        add(new Module("Target HUD", "Name, health and distance of whoever you hit last", Category.PVP,
+                () -> c.targetHud, v -> c.targetHud = v)
+                .setting("Players only", () -> c.targetPlayersOnly, v -> c.targetPlayersOnly = v)
+                .setting("Seconds shown", () -> c.targetSeconds, v -> c.targetSeconds = v, 1, 15));
+        add(new Module("Cooldown HUD", "Seconds until pearls, shields and other items are ready again", Category.PVP,
+                () -> c.cooldownHud, v -> c.cooldownHud = v));
+        add(new Module("Reach Display", "Distance of your last hit", Category.PVP,
+                () -> c.reachHud, v -> c.reachHud = v));
+        add(new Module("Killstreak", "Kills since you last died", Category.PVP,
+                () -> c.killstreakHud, v -> c.killstreakHud = v));
+        add(new Module("Hit Sound", "Plays a sound when you hit something", Category.PVP,
+                () -> c.hitSound, v -> c.hitSound = v)
+                .setting("Sound", () -> c.hitSoundType, v -> c.hitSoundType = v, "Ding", "Pop", "Bell", "Click", "Anvil")
+                .settingF("Volume", () -> (double) c.hitSoundVolume, v -> c.hitSoundVolume = (float) v, 5, 100)
+                .settingF("Pitch", () -> (double) c.hitSoundPitch, v -> c.hitSoundPitch = (float) v, 0.5, 2));
+        add(new Module("Hit Particles", "Extra particles on everything you hit", Category.PVP,
+                () -> c.hitParticles, v -> c.hitParticles = v)
+                .setting("Particle", () -> c.hitParticleType, v -> c.hitParticleType = v, "Crit", "Magic", "Hearts", "Flame", "Souls", "Sparks")
+                .setting("Amount", () -> c.hitParticleAmount, v -> c.hitParticleAmount = v, 1, 40));
+        add(new Module("TNT Timer", "Seconds left above primed TNT", Category.PVP,
+                () -> c.tntTimer, v -> c.tntTimer = v));
+        add(new Module("Low Health Warning", "Colored screen edges when your health is low", Category.PVP,
+                () -> c.lowHealth, v -> c.lowHealth = v)
+                .setting("Hearts left", () -> c.lowHealthAt, v -> c.lowHealthAt = v, 1, 9)
+                .setting("Pulse", () -> c.lowHealthPulse, v -> c.lowHealthPulse = v)
+                .settingColor("Color", () -> c.lowHealthColor, v -> c.lowHealthColor = v));
+        // HUD
+        add(new Module("Direction HUD", "Compass strip at the top of the screen", Category.HUD,
+                () -> c.directionHud, v -> c.directionHud = v));
+        add(new Module("Item Counter", "How many of the held item you still carry", Category.HUD,
+                () -> c.itemCounter, v -> c.itemCounter = v));
+        add(new Module("Frame Monitor", "Graph of your frame times with the 1% low", Category.HUD,
+                () -> c.frameMonitor, v -> c.frameMonitor = v));
+        add(new Module("Smooth Hotbar", "The slot frame glides instead of jumping", Category.HUD,
+                () -> c.smoothHotbar, v -> c.smoothHotbar = v));
+        add(new Module("AFK Screen", "Dims the game and counts the time while you are away", Category.HUD,
+                () -> c.afkScreen, v -> c.afkScreen = v)
+                .setting("After minutes", () -> c.afkMinutes, v -> c.afkMinutes = v, 1, 30));
+        // Visuals
+        add(new Module("Custom Fog", "Your own fog color and distance", Category.RENDER,
+                () -> c.customFog, v -> c.customFog = v)
+                .settingColor("Color", () -> c.customFogColor, v -> c.customFogColor = v)
+                .setting("Distance", () -> c.customFogDistance, v -> c.customFogDistance = v, 16, 256));
+        add(new Module("Item Physics", "Dropped items lie on the ground, in any size", Category.RENDER,
+                () -> c.itemPhysics, v -> c.itemPhysics = v)
+                .setting("Lie flat", () -> c.itemFlat, v -> c.itemFlat = v)
+                .settingF("Size", () -> (double) c.itemScale, v -> c.itemScale = (float) v, 0.3, 2.5));
+        add(new Module("Loot Beams", "A beam in the rarity's color on dropped items", Category.RENDER,
+                () -> c.lootBeams, v -> c.lootBeams = v)
+                .setting("Common items too", () -> c.lootBeamsAll, v -> c.lootBeamsAll = v)
+                .settingF("Height", () -> (double) c.lootBeamHeight, v -> c.lootBeamHeight = (float) v, 1, 8));
+        add(new Module("Hide Grass", "No grass and ferns in the way", Category.RENDER,
+                () -> c.hideGrass, v -> c.hideGrass = v)
+                .setting("Flowers too", () -> c.hideFlowers, v -> c.hideFlowers = v));
+        add(new Module("Jump Circles", "A ring on the ground when you jump", Category.RENDER,
+                () -> c.jumpCircles, v -> c.jumpCircles = v)
+                .settingColor("Color", () -> c.jumpCircleColor, v -> c.jumpCircleColor = v)
+                .settingF("Size", () -> (double) c.jumpCircleSize, v -> c.jumpCircleSize = (float) v, 0.5, 3));
+        add(new Module("Numerical Enchantments", "Sharpness 5 instead of Sharpness V", Category.RENDER,
+                () -> c.enchantNumbers, v -> c.enchantNumbers = v));
+        // Player
+        add(new Module("Command Keys", "Send a command or message with one key", Category.PLAYER,
+                () -> c.commandKeys, v -> c.commandKeys = v)
+                .settingKey("Key 1", () -> c.cmdKey1, v -> c.cmdKey1 = v)
+                .settingText("Command 1", () -> c.cmdText1, v -> c.cmdText1 = v)
+                .settingKey("Key 2", () -> c.cmdKey2, v -> c.cmdKey2 = v)
+                .settingText("Command 2", () -> c.cmdText2, v -> c.cmdText2 = v)
+                .settingKey("Key 3", () -> c.cmdKey3, v -> c.cmdKey3 = v)
+                .settingText("Command 3", () -> c.cmdText3, v -> c.cmdText3 = v)
+                .settingKey("Key 4", () -> c.cmdKey4, v -> c.cmdKey4 = v)
+                .settingText("Command 4", () -> c.cmdText4, v -> c.cmdText4 = v));
+        add(new Module("Drop Guard", "Tools, armor and totems need a second press to drop", Category.PLAYER,
+                () -> c.dropGuard, v -> c.dropGuard = v)
+                .setting("Every item", () -> c.dropGuardAll, v -> c.dropGuardAll = v));
+        add(new Module("Chat Heads", "The player's face in front of chat messages", Category.PLAYER,
+                () -> c.chatHeads, v -> c.chatHeads = v));
     }
 
     private void add(Module module) {
@@ -640,47 +688,45 @@ public final class Modules {
         }
     }
 
-    public void applyFpsPreset() {
-        ClientConfig c = AeroClient.CONFIG;
-        c.particleLimiter = true;
-        c.maxParticles = 24;
-        c.entityDistance = true;
-        c.entityRange = 36;
-        c.noWeather = true;
-        c.noFog = true;
-        c.cloudsOff = true;
-        c.unfocusedCpu = true;
-        c.hideArmorStands = true;
-        c.itemLimiter = true;
-        c.fullbright = true;
-        c.noHurtcam = true;
-        c.lowFire = true;
-        c.noVignette = true;
-        c.cleanWater = true;
-        c.fpsBoost = true;
-        c.noShadows = true;
-        c.noGlint = true;
-        c.noBeacons = true;
-        c.hideFrames = true;
-        c.hideFalling = true;
-        c.fastHud = true;
-        c.noBobbing = true;
-        c.noChatBg = true;
-        c.noLightning = true;
-        c.noExplosions = true;
-        c.noFireworks = true;
-        c.hideXpOrbs = true;
-        c.soundCut = true;
-        c.hideDroppedItems = true;
-        c.hideTnt = true;
-        c.hideProjectiles = true;
-        c.hideTileEntities = true;
-        c.noBreakParticles = true;
-        c.noPotionParticles = true;
-        c.fastGraphics = true;
-        c.renderDistanceOverride = true;
-        c.renderDistanceValue = Math.min(c.renderDistanceValue, 8);
-        c.hideOtherPlayers = false;
-        c.save();
+    /** What FPS Boost turns on when there is nothing to bring back: cuts you hardly notice. */
+    private static final java.util.Set<String> FPS_DEFAULT = java.util.Set.of("Unlock frame rate on start", "Limit particles",
+            "No ambient particles", "No shadows", "Hide far XP orbs", "Skip screen overlays", "Skip toasts");
+
+    private static boolean anySwitch(Module m) {
+        for (Module.Setting s : m.settings) {
+            if (s.kind == Module.Setting.Kind.BOOL && s.boolGet.getAsBoolean()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Off: remembers which switches were on and turns them all off. On: brings them back. */
+    private static void setSwitches(ClientConfig c, Module m, boolean on) {
+        if (on == anySwitch(m)) {
+            return;
+        }
+        java.util.Set<String> saved = new java.util.HashSet<>();
+        java.util.Set<String> back = c.fpsSaved == null || c.fpsSaved.isEmpty() ? FPS_DEFAULT : c.fpsSaved;
+        for (Module.Setting s : m.settings) {
+            if (s.kind != Module.Setting.Kind.BOOL) {
+                continue;
+            }
+            if (on) {
+                s.boolSet.accept(back.contains(s.name));
+            } else if (s.boolGet.getAsBoolean()) {
+                saved.add(s.name);
+                s.boolSet.accept(false);
+            }
+        }
+        if (!on) {
+            c.fpsSaved = saved;
+        }
+    }
+
+    private static void uiBoost(ClientConfig c, boolean overlays, boolean toasts) {
+        c.uiBoostOverlays = overlays;
+        c.uiBoostToasts = toasts;
+        c.uiBoost = overlays || toasts;
     }
 }
