@@ -369,7 +369,7 @@ public class ClientConfig {
     public String equippedKillEffect = "none";
     public String equippedMace = "none";
     public boolean showOthersCosmetics = true;
-    public int uiAccent = 0xFF4F8EFF;
+    public int uiAccent = 0xFF7AA7E0;
     /** Aero server (Cloudflare Worker) base URL; empty = use the public GitHub user list only. */
     public String apiBase = "https://aero.gamekni9ht.workers.dev";
     /** Send equipped cosmetics to the Aero server so other players see them. */
@@ -380,9 +380,13 @@ public class ClientConfig {
     /** Menu panels and cards, % opaque (the rest shows the blurred game). Renamed from menuOpacity so the lower default reaches existing configs. */
     public float menuGlass = 30f;
     /** Settings page: menu theme (see ui/Themes), second accent color for gradient accents (0 = solid), menu size. */
-    public String uiTheme = "Aero";
+    public String uiTheme = "Rainy";
     public int uiAccent2 = 0;
     public String menuSize = "Normal";
+    /** Animated rain behind the menu's glass. */
+    public boolean menuRain = true;
+    /** Names of the modules starred in the menu. */
+    public java.util.List<String> favorites = new java.util.ArrayList<>();
     public boolean notifyFriendOnline = true;
     public boolean notifySound = true;
     public int totemColGood = 0xFF55FF55;

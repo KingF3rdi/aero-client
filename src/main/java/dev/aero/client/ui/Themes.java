@@ -9,6 +9,7 @@ public final class Themes {
 
     public static final Theme[] THEMES = {
             new Theme("Aero", 0x0C0D12, 0x4F8EFF, 0f),
+            new Theme("Rainy", 0x0B0E15, 0x7AA7E0, 0f),
             new Theme("Aurora", 0x130F24, 0x8B7CF6, 0f),
             new Theme("Midnight", 0x0A1228, 0x4F8EFF, 0f),
             new Theme("OLED", 0x000000, 0xF5F5F7, 0.15f),

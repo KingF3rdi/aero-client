@@ -73,6 +73,11 @@ public final class LineIcons {
 
     private static void paint(Graphics2D g, String name) {
         switch (name) {
+            case "cloud" -> { // soft round blur, stretched by MenuRain
+                g.setPaint(new java.awt.RadialGradientPaint(32, 32, 32, new float[]{0f, 0.35f, 0.7f, 1f},
+                        new Color[]{new Color(255, 255, 255, 255), new Color(255, 255, 255, 175), new Color(255, 255, 255, 45), new Color(255, 255, 255, 0)}));
+                g.fillRect(0, 0, S, S);
+            }
             case "mark" -> { // the Aero "A": two heavy legs and a crossbar
                 g.setStroke(new BasicStroke(9f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 Path2D p = new Path2D.Double();
@@ -243,6 +248,33 @@ public final class LineIcons {
                 q.lineTo(32, 55);
                 q.lineTo(56, 43);
                 g.draw(q);
+            }
+            case "star", "star_on" -> {
+                Path2D p = new Path2D.Double();
+                for (int i = 0; i < 10; i++) {
+                    double a = -Math.PI / 2 + i * Math.PI / 5;
+                    double r = i % 2 == 0 ? 26 : 11.5;
+                    if (i == 0) {
+                        p.moveTo(32 + Math.cos(a) * r, 34 + Math.sin(a) * r);
+                    } else {
+                        p.lineTo(32 + Math.cos(a) * r, 34 + Math.sin(a) * r);
+                    }
+                }
+                p.closePath();
+                if (name.endsWith("_on")) {
+                    g.fill(p);
+                }
+                g.draw(p);
+            }
+            case "store" -> { // shopping bag
+                Path2D p = new Path2D.Double();
+                p.moveTo(14, 22);
+                p.lineTo(50, 22);
+                p.lineTo(54, 56);
+                p.lineTo(10, 56);
+                p.closePath();
+                g.draw(p);
+                g.draw(new Arc2D.Double(22, 8, 20, 28, 0, 180, Arc2D.OPEN));
             }
             case "gear" -> {
                 for (int i = 0; i < 8; i++) {

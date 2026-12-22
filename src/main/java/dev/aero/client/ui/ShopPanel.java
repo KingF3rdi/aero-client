@@ -196,7 +196,8 @@ public final class ShopPanel {
             UiDraw.roundBorder(ctx, tx, ry, tw, th, 10, hv ? UiDraw.withAlpha(rarityColor(o.rarity()), 0x99) : UiDraw.BORDER_SOFT);
             Cosmetics.Item it = itemFor(o.id());
             if (it != null && th > 30) {
-                CosmeticIcons.draw(ctx, it.kind(), it, it.color(), tx, ry + 2, tw, th - 24, t);
+                int ih = Math.min(th - 24, tw * 3 / 2); // icons scale with the height, so a tall tile must not blow them up
+                CosmeticIcons.draw(ctx, it.kind(), it, it.color(), tx, ry + 2 + (th - 24 - ih) / 2, tw, ih, t);
             }
             String n = fit(tr, o.name(), tw - 6);
             ctx.drawText(tr, Text.literal(n), tx + (tw - tr.getWidth(n)) / 2, ry + th - 20, TEXT, false);

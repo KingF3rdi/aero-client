@@ -607,9 +607,9 @@ public final class DevShot {
 
     private static int stage = -1;
     private static ClickGuiModern gui;
-    private static final String[] NAMES = {"a_home", "a2_morph", "b_card_pvp", "c_search", "d_wardrobe", "d2_wings", "w_bat", "w_butterfly", "w_mech", "w_crystal",
+    private static final String[] NAMES = {"a_modules", "b_totem", "b2_crosshair", "b3_active", "c_search", "d_wardrobe", "d2_wings", "w_bat", "w_butterfly", "w_mech", "w_crystal",
             "w_neon", "w_phoenix", "w_seraph", "w_phantom", "x_kasa", "x_wizard", "x_tophat", "x_santa", "x_headphones", "d3_trails", "e_store", "f_rewards",
-            "g_badges", "h_friends", "i_profiles", "i2_settings", "i3_settings_look", "i4_settings_about", "j_title", "k_conflicts", "l_items"};
+            "g_badges", "h_friends", "i_profiles", "i2_settings", "i3_design", "i4_rainy", "j_title", "k_conflicts", "l_items"};
 
     private static void packsTick(MinecraftClient mc) {
         if (ticks == 300) {
@@ -667,6 +667,9 @@ public final class DevShot {
             return;
         }
         String step = NAMES[stage];
+        if (mc.currentScreen != gui && !step.matches("[jkl]_.*")) { // a stray real click may have left the menu
+            mc.setScreen(gui);
+        }
         if (step.startsWith("x_")) { // hats
             Cosmetics.equip(Cosmetics.Kind.WINGS, "none");
             Cosmetics.equip(Cosmetics.Kind.HEAD, step.substring(2));
@@ -679,11 +682,9 @@ public final class DevShot {
             return;
         }
         switch (step) {
-            case "a2_morph" -> { // mid-animation: the PvP card growing into the panel
-                gui.debugSelectByName("Totem Counter");
-                wait = 1;
-            }
-            case "b_card_pvp" -> { } // the a2_morph panel, settled
+            case "b_totem" -> gui.debugSelectByName("Totem Counter");
+            case "b2_crosshair" -> gui.debugSelectByName("Crosshair");
+            case "b3_active" -> gui.debugFilter(1);
             case "c_search" -> gui.debugSearch("totem");
             case "d_wardrobe" -> gui.debugTab(1, 0);
             case "d2_wings" -> {
@@ -698,17 +699,13 @@ public final class DevShot {
             case "f_rewards" -> gui.debugTab(1, 102);
             case "g_badges" -> gui.debugTab(1, 103);
             case "h_friends" -> gui.debugTab(2, 0);
-            case "i_profiles" -> mc.setScreen(new dev.aero.client.ui.ProfilesScreen(gui));
-            case "i2_settings" -> mc.setScreen(new dev.aero.client.ui.SettingsScreen(gui));
-            case "i3_settings_look" -> {
-                if (mc.currentScreen instanceof dev.aero.client.ui.SettingsScreen st) {
-                    st.debugSection(1);
-                }
-            }
-            case "i4_settings_about" -> {
-                if (mc.currentScreen instanceof dev.aero.client.ui.SettingsScreen st) {
-                    st.debugSection(2);
-                }
+            case "i_profiles" -> gui.debugTab(5, 0);
+            case "i2_settings" -> gui.debugTab(4, 0);
+            case "i3_design" -> gui.debugTab(3, 0);
+            case "i4_rainy" -> {
+                AeroClient.CONFIG.uiTheme = "Rainy";
+                AeroClient.CONFIG.uiAccent = 0xFF7AA7E0;
+                gui.debugFilter(0);
             }
             case "j_title" -> mc.setScreen(new net.minecraft.client.gui.screen.TitleScreen());
             case "k_conflicts" -> {

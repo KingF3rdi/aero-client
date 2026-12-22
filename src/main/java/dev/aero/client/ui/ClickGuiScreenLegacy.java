@@ -6,6 +6,7 @@ import dev.aero.client.auth.AccountManager;
 import dev.aero.client.auth.SavedAccount;
 import dev.aero.client.auth.SkinPreview;
 import dev.aero.client.cosmetic.CosmeticPreview;
+import dev.aero.client.cosmetic.Cosmetics;
 import dev.aero.client.module.Category;
 import dev.aero.client.module.Module;
 import dev.aero.client.social.FriendStore;
@@ -16,192 +17,142 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.input.CharInput;
 import net.minecraft.client.input.KeyInput;
+import net.minecraft.item.ItemStack;
 import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
- * Card-style client menu on frosted white glass. Every category is a card; clicking one grows it
- * into its module list with toggles and settings right there while the other cards move out of the
- * way. Typing anywhere searches modules and settings. You (Wardrobe/Store/Rewards/Badges) and
- * Friends are tabs; Esc steps back one level. The whole panel scales with the window.
+ * The client menu: one window with a sidebar that never goes away. Modules is a list (filter chips and search on
+ * top) next to the settings of the picked module; Design, Settings, Friends, Wardrobe, Store and Profiles are pages
+ * in the same window. The window scales with the game window.
  */
 public class ClickGuiScreenLegacy extends Screen {
     private static final int TEXT = UiDraw.TEXT;
     private static final int MUTED = UiDraw.MUTED;
-    private static final int CARD = 0x26000000;
 
-    /** Logical panel size; the matrix scale maps it onto any window size. */
-    private static final int PW = 720;
-    private static final int PH = 380;
-    /** Client tab: category sidebar width. */
-    private static final int SB = 132;
-    private static final int TOP = 40;
-    private static final int ROW_H = 34;
-    private static final float NAME_SCALE = 1.2f;
+    /** Window size in menu units; the matrix scale maps it onto any game window. */
+    private static final int PW = 760;
+    private static final int PH = 430;
+    private static final int SIDEBAR = 112;
+    private static final int TOP = 38;
+    private static final int FOOTER = 28;
+    private static final int LIST_W = 206;
+    private static final int ROW_H = 30;
+    private static final int HEAD_H = 20;
+    private static final int NAV_H = 27;
 
-    private int SIDE_W = 150;
-    private int RIGHT_W = 210;
-    /** Settings pane / module list geometry of the open card, set before drawing or hit-testing it. */
-    private int paneX;
-    private int paneY;
-    private int paneBottom;
-    private int listX0;
-    private int listY0;
-    private int listW0;
-    private int listH0;
+    private static final int MODULES = 0;
+    private static final int WARDROBE = 1;
+    private static final int FRIENDS = 2;
+    private static final int DESIGN = 3;
+    private static final int SETTINGS = 4;
+    private static final int PROFILES = 5;
+    /** Sidebar entry that opens the HUD layout screen instead of a page. */
+    private static final int HUD_EDITOR = -1;
 
-    private record CardDef(String title, Category category, int kind) {}
+    /** store: the wardrobe page's Store / Rewards / Badges side. */
+    private record Nav(String label, String icon, int page, boolean store) {}
 
-    private static final List<CardDef> CARDS = new ArrayList<>();
+    private static final Nav[] NAV = {
+            new Nav("Modules", "grid", MODULES, false),
+            new Nav("HUD Editor", "hud", HUD_EDITOR, false),
+            new Nav("Design", "sliders", DESIGN, false),
+            new Nav("Settings", "gear", SETTINGS, false),
+            new Nav("Friends", "friends", FRIENDS, false),
+            new Nav("Wardrobe", "wardrobe", WARDROBE, false),
+            new Nav("Store", "store", WARDROBE, true),
+            new Nav("Profiles", "layers", PROFILES, false),
+    };
+    private static final String[] STORE_TABS = {"Store", "Rewards", "Badges"};
+
+    private static final int ALL = 0;
+    private static final int ACTIVE = 1;
+    private static final int FAVORITES = 2;
+    private static final List<String> FILTERS = new ArrayList<>(List.of("All", "Active", "Favorites"));
 
     static {
         for (Category c : Category.values()) {
-            if (c.inSidebar()) {
-                CARDS.add(new CardDef(c.title, c, 0));
-            }
+            FILTERS.add(c.title);
         }
-        CARDS.add(new CardDef("Profiles", null, 1));
-        CARDS.add(new CardDef("HUD Editor", null, 2));
     }
 
-    private static final String[] YOU_TABS = {"Wardrobe", "Store", "Rewards", "Badges"};
+    private static final int[] PRESETS = {0xFF5555, 0xFF9F43, 0xFFD93D, 0x55FF55, 0x4FD8FF, 0x4F8EFF, 0xB06BFF, 0xFFFFFF};
 
-    private final WardrobePanel wardrobe = new WardrobePanel();
-    private final ShopPanel shop = new ShopPanel();
+    // where the menu was closed, so it opens there again
+    private static int lastPage;
+    private static int lastStoreTab;
+    private static int lastFilter;
+    private static String lastSelected;
+
     private final Screen parent;
     private final boolean pauseGame;
+    private final WardrobePanel wardrobe = new WardrobePanel();
+    private final ShopPanel shop = new ShopPanel();
+    private final SettingsPanel settingsPage = new SettingsPanel(false);
+    private final SettingsPanel designPage = new SettingsPanel(true);
+    private ProfilesPanel profiles;
+
+    private int page = lastPage;
+    /** 0 = the wardrobe itself, 1..3 = Store, Rewards, Badges. */
+    private int storeTab = lastStoreTab;
+    private int filter = lastFilter;
     private String search = "";
     private boolean searchFocus;
-    private int scroll;
+
+    /** A module, or a category header when module is null; y is its offset in the scrolled list. */
+    private record Row(Module module, Category header, int y) {}
+
+    private final List<Row> rows = new ArrayList<>();
+    private int listContentH;
+    private int listScroll;
+    private float listShown;
     private Module selected;
-    private int topTab;
-    private int youTab;
-    private int openCard = -1;
-    /** Client tab: the open category shows a module's settings instead of the module list. */
-    private boolean moduleView;
-    /** Client tab: the Search card is open in the center panel. */
-    private boolean searchView;
-    /** Carousel slide: which category the center panel showed before, and when it changed. */
-    private int cosTab;
+    private int paneContentH;
+    private int paneScroll;
+    private float paneShown;
+
     private int friendSel = -1;
     private String friendDraft = "";
     private boolean friendFocus;
-    private String playerLookup = "";
-    private boolean playerLookupFocus;
     private int friendScroll;
-    private final List<Module> visible = new ArrayList<>();
 
     private float s = 1f;
     private int ox;
     private int oy;
-    private int pw;
-    private int ph;
+    private final long openedAt = System.nanoTime();
+    private long lastFrame;
+    /** How far eased values move this frame, 0..1. */
+    private float easeK = 1f;
+    private final Map<String, Float> eased = new HashMap<>();
 
-    public void debugSelect(int i) {
-        rebuild();
-        selected = i < visible.size() ? visible.get(i) : null;
-    }
-
-    public void debugSelectByName(String name) {
-        topTab = 0;
-        search = "";
-        for (Module m : AeroClient.MODULES.all) {
-            if (m.name.equals(name)) {
-                for (int i = 0; i < CARDS.size(); i++) {
-                    if (CARDS.get(i).category() == m.category) {
-                        openCard = i;
-                    }
-                }
-                searchView = false;
-                rebuild();
-                selected = m;
-                moduleView = true;
-            }
-        }
-    }
-
-    public void debugBuy(String capeId) {
-        topTab = 1;
-        youTab = 0;
-        wardrobe.openBuy(dev.aero.client.cosmetic.Cosmetics.named(dev.aero.client.cosmetic.Cosmetics.Kind.CAPE, capeId));
-    }
-
-    public void debugHome() {
-        topTab = 0;
-        openCard = -1;
-        moduleView = false;
-        searchView = false;
-        search = "";
-        rebuild();
-    }
-
-    public void debugSearch(String q) {
-        topTab = 0;
-        searchView = true;
-        openCard = -1;
-        moduleView = false;
-        search = q;
-        rebuild();
-    }
-
-    public void debugTab(int top, int cos) {
-        topTab = top;
-        if (top == 1) {
-            youTab = cos >= 100 ? cos - 100 : 0;
-            wardrobe.debugTab(cos >= 100 ? 0 : cos);
-        }
-    }
-
-    public void debugWardrobeYaw(float y) {
-        wardrobe.debugYaw(y);
-    }
-
-    public void debugPublishCape(String fileName) {
-        wardrobe.publishName = fileName;
-        wardrobe.submitPublish();
-    }
-
+    // settings of the selected module
+    private final Map<String, Boolean> groupState = new HashMap<>();
+    private final Map<String, String> settingsTab = new HashMap<>();
     private Module.Setting colorOpen;
     private Module.Setting hueDrag;
-    private int hueBarX;
-    private int hueBarW;
+    private Module.Setting sliderDrag;
+    private int dragX;
+    private int dragW;
     private Module.Setting keyCapture;
-    private static final int[] PRESETS = {0xFF5555, 0xFF9F43, 0xFFD93D, 0x55FF55, 0x4FD8FF, 0x4F8EFF, 0xB06BFF, 0xFFFFFF};
-
-    private static String keyLabel(int key) {
-        if (key < 0) {
-            return "None";
-        }
-        if (key >= 290 && key <= 301) {
-            return "F" + (key - 289);
-        }
-        String n = org.lwjgl.glfw.GLFW.glfwGetKeyName(key, 0);
-        return n != null ? n.toUpperCase(java.util.Locale.ROOT) : "Key " + key;
-    }
-    private void applyHue(Module.Setting setting, int barX, int barW, int mx) {
-        float t = Math.max(0f, Math.min(1f, (mx - barX) / (float) Math.max(1, barW)));
-        int rgb = java.awt.Color.HSBtoRGB(t, 0.85f, 1f) & 0xFFFFFF;
-        setting.intSet.set(0xFF000000 | rgb);
-    }
-
-    private int settingsScroll;
-    private int settingsContentH;
-    private Module scrollModule;
     private Module capturingKeybind;
-    private Module.Setting focusedTextSetting;
+    private Module.Setting focusedText;
     private String textDraft = "";
-    private boolean accentFocus;
-    private String accentDraft = "";
-    private Module.Setting colorFocus;
-    private String colorDraft = "";
-    private final java.util.Map<String, Boolean> groupState = new java.util.HashMap<>();
-    private Module.Setting draggingSetting;
-    private int dragBarX;
-    private int dragBarW;
+
+    // pane walk state: g == null means "hit test the click at (cx, cy)" instead of drawing
+    private DrawContext g;
+    private int mx;
+    private int my;
+    private int cx;
+    private int cy;
+    private boolean handled;
 
     public ClickGuiScreenLegacy(Screen parent, boolean pauseGame) {
         super(Text.literal("Aero Client"));
@@ -209,1463 +160,492 @@ public class ClickGuiScreenLegacy extends Screen {
         this.pauseGame = pauseGame;
     }
 
-    public ClickGuiScreenLegacy(Screen parent) {
-        this(parent, false);
-    }
-
-    public ClickGuiScreenLegacy() {
-        this(null, false);
-    }
-
-    private static int lastOpenCard = -1;
-    private static Module lastSelected;
-    private static int lastTopTab;
-    private static int lastYouTab;
-
-    private void layoutPanel() {
-        s = Math.max(0.4f, Math.min(3f, Math.min(width * 0.66f / PW, height * 0.64f / PH)));
-        var sizeCfg = AeroClient.CONFIG;
-        if (sizeCfg != null && "Small".equalsIgnoreCase(sizeCfg.menuSize)) {
-            s *= 0.86f;
-        } else if (sizeCfg != null && "Large".equalsIgnoreCase(sizeCfg.menuSize)) {
-            s *= 1.14f;
-        }
-        int vw = Math.round(width / s);
-        int vh = Math.round(height / s);
-        pw = PW;
-        ph = PH;
-        ox = (vw - pw) / 2;
-        oy = (vh - ph) / 2;
-    }
-
-    private int lm(double v) {
-        return (int) Math.floor(v / s);
-    }
-
-    private String groupKey(Module module, String name) {
-        return module.name + "/" + name;
-    }
-    private boolean groupExpanded(Module.Setting setting) {
-        if (selected == null || setting == null) {
-            return false;
-        }
-        Boolean stored = groupState.get(groupKey(selected, setting.name));
-        if (stored != null) {
-            return stored;
-        }
-        return setting.kind == Module.Setting.Kind.BOOL && setting.boolGet != null && setting.boolGet.getAsBoolean();
-    }
-    private void toggleGroup(Module.Setting setting) {
-        if (selected == null || setting == null) {
-            return;
-        }
-        groupState.put(groupKey(selected, setting.name), !groupExpanded(setting));
-    }
-    private Module.Setting settingNamed(String name) {
-        if (selected == null || name == null) {
-            return null;
-        }
-        for (Module.Setting setting : selected.settings) {
-            if (name.equals(setting.name)) {
-                return setting;
-            }
-        }
-        return null;
-    }
-    private boolean settingVisible(Module.Setting setting) {
-        if (setting.tab != null && !setting.tab.equals(currentTab(selected))) {
-            return false;
-        }
-        if (setting.nestUnder == null || setting.nestUnder.isBlank()) {
-            return true;
-        }
-        Module.Setting parent = settingNamed(setting.nestUnder);
-        if (parent == null) {
-            return false;
-        }
-        if (parent.kind == Module.Setting.Kind.BOOL && parent.boolGet != null) {
-            boolean on = parent.boolGet.getAsBoolean();
-            if (setting.showWhenOff) {
-                return !on;
-            }
-            // Options under a switch only show while it's on; the expand arrow can still fold them away.
-            return on && (!parent.group || groupExpanded(parent));
-        }
-        return groupExpanded(parent);
-    }
-
-    private final java.util.Map<String, String> settingsTab = new java.util.HashMap<>();
-
-    /** Distinct tab names for a module, in the order they first appear among its settings. */
-    private List<String> tabsFor(Module module) {
-        List<String> tabs = new ArrayList<>();
-        if (module == null) {
-            return tabs;
-        }
-        for (Module.Setting setting : module.settings) {
-            if (setting.tab != null && !tabs.contains(setting.tab)) {
-                tabs.add(setting.tab);
-            }
-        }
-        return tabs;
-    }
-    private String currentTab(Module module) {
-        List<String> tabs = tabsFor(module);
-        if (tabs.isEmpty()) {
-            return null;
-        }
-        String saved = settingsTab.get(module.name);
-        return saved != null && tabs.contains(saved) ? saved : tabs.get(0);
-    }
-
     @Override
     protected void init() {
         super.init();
-        topTab = lastTopTab;
-        youTab = lastYouTab;
-        openCard = lastOpenCard >= 0 && CARDS.get(lastOpenCard).kind() == 0 ? lastOpenCard : -1;
         rebuild();
-        selected = lastSelected != null && visible.contains(lastSelected) ? lastSelected
-                : !visible.isEmpty() ? visible.get(0) : null;
         Shards.refresh(false);
     }
 
     @Override
     public void removed() {
         super.removed();
-        lastOpenCard = openCard;
-        lastSelected = selected;
-        lastTopTab = topTab;
-        lastYouTab = youTab;
+        commitText();
+        lastPage = page;
+        lastStoreTab = storeTab;
+        lastFilter = filter;
+        lastSelected = selected == null ? null : selected.name;
     }
 
-    private boolean searching() {
-        return !search.isBlank();
-    }
+    // ---- screenshot harness and title screen ----------------------------------------------------------
 
-    private static boolean settingMatches(Module module, String q) {
-        for (Module.Setting setting : module.settings) {
-            if (setting.name != null && setting.name.toLowerCase(Locale.ROOT).contains(q)) {
-                return true;
+    public void debugSelectByName(String name) {
+        debugFilter(ALL);
+        for (Row r : rows) {
+            if (r.module() != null && r.module().name.equals(name)) {
+                select(r.module());
+                filter = FILTERS.indexOf(r.module().category.title);
             }
         }
-        return false;
-    }
-
-    private void rebuild() {
-        visible.clear();
-        if (AeroClient.MODULES == null) {
-            return;
-        }
-        String q = search.toLowerCase(Locale.ROOT).trim();
-        Category cat = openCard >= 0 && openCard < CARDS.size() ? CARDS.get(openCard).category() : null;
-        for (Module module : AeroClient.MODULES.all) {
-            if (!module.category.inSidebar()) {
-                continue;
-            }
-            if (!q.isEmpty()) {
-                if (!module.name.toLowerCase(Locale.ROOT).contains(q)
-                        && !module.description.toLowerCase(Locale.ROOT).contains(q)
-                        && !settingMatches(module, q)) {
-                    continue;
-                }
-            } else if (cat == null || module.category != cat) {
-                continue;
-            }
-            visible.add(module);
-        }
-        scroll = Math.max(0, Math.min(scroll, Math.max(0, contentH() - listH0)));
-        if (!visible.isEmpty() && (selected == null || !visible.contains(selected))) {
-            selected = visible.get(0);
-        }
-    }
-
-    private int sectionGaps() {
-        if (!searching()) {
-            return 0;
-        }
-        Category last = null;
-        int extra = 0;
-        for (Module module : visible) {
-            if (module.category != last) {
-                extra += 20;
-                last = module.category;
+        rebuild();
+        for (Row r : rows) {
+            if (r.module() == selected) {
+                listScroll = r.y() - 60;
             }
         }
-        return extra;
     }
 
-    private int contentH() {
-        return visible.size() * ROW_H + sectionGaps();
-    }
-
-    private int listX() {
-        return ox + SIDE_W + 8;
-    }
-
-    private void openCardAt(int i) {
-        CardDef c = CARDS.get(i);
-        if (c.kind() == 1) {
-            client.setScreen(new ProfilesScreen(this));
-            return;
-        }
-        if (c.kind() == 2) {
-            client.setScreen(new HudLayoutScreen(this));
-            return;
-        }
-        openCard = i;
-        scroll = 0;
-        settingsScroll = 0;
-        selected = null;
+    public void debugFilter(int f) {
+        page = MODULES;
+        filter = f;
+        search = "";
+        listScroll = 0;
         rebuild();
     }
 
+    public void debugSearch(String q) {
+        page = MODULES;
+        search = q;
+        listScroll = 0;
+        rebuild();
+    }
+
+    /** Page by number; on the wardrobe, sub is its tab, or 100 + n for the store side. */
+    public void debugTab(int page, int sub) {
+        this.page = page;
+        if (page == WARDROBE) {
+            storeTab = sub >= 100 ? sub - 100 : 0;
+            wardrobe.debugTab(sub >= 100 ? 0 : sub);
+        }
+    }
+
+    public void debugWardrobeYaw(float y) {
+        wardrobe.debugYaw(y);
+    }
+
+    // ---- module list -------------------------------------------------------------------------------------
+
+    /** Interface Color only holds settings; its switch does nothing. */
+    private static boolean settingsOnly(Module m) {
+        return "Interface Color".equals(m.name);
+    }
+
+    private static boolean favorite(Module m) {
+        return AeroClient.CONFIG.favorites.contains(m.name);
+    }
+
+    private static void toggleFavorite(Module m) {
+        if (!AeroClient.CONFIG.favorites.remove(m.name)) {
+            AeroClient.CONFIG.favorites.add(m.name);
+        }
+        AeroClient.CONFIG.save();
+    }
+
+    private boolean matches(Module m, String q) {
+        if (!q.isEmpty()) { // a search looks through everything, whatever chip is active
+            if (m.name.toLowerCase(Locale.ROOT).contains(q) || m.description.toLowerCase(Locale.ROOT).contains(q)) {
+                return true;
+            }
+            for (Module.Setting st : m.settings) {
+                if (st.name != null && st.name.toLowerCase(Locale.ROOT).contains(q)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return switch (filter) {
+            case ALL -> true;
+            case ACTIVE -> m.enabled() && !settingsOnly(m);
+            case FAVORITES -> favorite(m);
+            default -> m.category.title.equals(FILTERS.get(filter));
+        };
+    }
+
+    private void rebuild() {
+        rows.clear();
+        listContentH = 0;
+        if (AeroClient.MODULES == null) {
+            return;
+        }
+        // Loading a profile makes new Module objects, so the selection is found again by name.
+        String keep = selected != null ? selected.name : lastSelected;
+        Module found = null;
+        boolean listed = false;
+        Module first = null;
+        List<Module> sorted = new ArrayList<>(AeroClient.MODULES.all);
+        sorted.sort(Comparator.comparing((Module m) -> m.category));
+        String q = search.toLowerCase(Locale.ROOT).trim();
+        Category last = null;
+        for (Module m : sorted) {
+            if (m.name.equals(keep)) {
+                found = m;
+            }
+            if (!matches(m, q)) {
+                continue;
+            }
+            if (m.category != last) {
+                last = m.category;
+                rows.add(new Row(null, last, listContentH));
+                listContentH += HEAD_H;
+            }
+            if (first == null) {
+                first = m;
+            }
+            listed |= m == found;
+            rows.add(new Row(m, null, listContentH));
+            listContentH += ROW_H;
+        }
+        // The pane follows the list: with the old pick filtered out, the first match takes over.
+        select(listed || first == null ? found : first);
+    }
+
+    private void select(Module m) {
+        if (selected != m) {
+            selected = m;
+            paneScroll = 0;
+            paneShown = 0;
+            colorOpen = null;
+        }
+    }
+
+    // ---- geometry ----------------------------------------------------------------------------------------
+
+    private void layoutWindow() {
+        s = Math.max(0.4f, Math.min(4f, Math.min(width * 0.82f / PW, height * 0.84f / PH)));
+        var c = AeroClient.CONFIG;
+        if (c != null && "Small".equalsIgnoreCase(c.menuSize)) {
+            s *= 0.84f;
+        } else if (c != null && "Large".equalsIgnoreCase(c.menuSize)) {
+            s *= 1.14f;
+        }
+        ox = (Math.round(width / s) - PW) / 2;
+        oy = (Math.round(height / s) - PH) / 2;
+    }
+
+    private int lm(double v) {
+        return (int) Math.floor(v / s);
+    }
+
     private int contentX() {
-        return ox + 12;
+        return ox + SIDEBAR + 10;
     }
 
     private int contentY() {
-        return oy + TOP + 6;
+        return oy + TOP + 4;
     }
 
     private int contentW() {
-        return pw - 24;
+        return PW - SIDEBAR - 20;
     }
 
-    private int contentH0() {
-        return ph - TOP - 18;
+    private int contentH() {
+        return PH - TOP - 14;
     }
 
-    /** Client tab body (module list + settings), right of the sidebar. */
-    private int bodyX() {
-        return contentX() + SB + 8;
+    private int paneX() {
+        return contentX() + LIST_W + 8;
     }
 
-    private int bodyW() {
-        return contentW() - SB - 8;
+    private int paneW() {
+        return contentW() - LIST_W - 8;
     }
 
-    /** Sidebar row i: {x, y, w, h}. Categories first, then Profiles and HUD Editor below a divider. */
-    private int[] sideRow(int i) {
-        int y = contentY() + 8 + i * 27 + (CARDS.get(i).kind() != 0 ? 12 : 0);
-        return new int[]{contentX() + 6, y, SB - 12, 24};
+    private int paneH() {
+        return contentH() - FOOTER;
     }
 
+    private int navY(int i) {
+        return oy + 44 + i * NAV_H;
+    }
 
-    // ---- render ---------------------------------------------------------------------------
+    private int navIndex() {
+        for (int i = 0; i < NAV.length; i++) {
+            if (NAV[i].page() == page && (page != WARDROBE || NAV[i].store() == storeTab > 0)) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    /** Filter chips, right-aligned next to the close button: {x, w} each. */
+    private int[][] chips() {
+        int text = 0;
+        for (String f : FILTERS) {
+            text += textRenderer.getWidth(f);
+        }
+        int n = FILTERS.size();
+        int right = ox + PW - 32;
+        int room = right - (contentX() + 134) - text - (n - 1) * 2;
+        int pad = Math.max(2, Math.min(8, room / (2 * n)));
+        int[][] out = new int[n][];
+        int x = right - text - n * 2 * pad - (n - 1) * 2;
+        for (int i = 0; i < n; i++) {
+            int w = textRenderer.getWidth(FILTERS.get(i)) + 2 * pad;
+            out[i] = new int[]{x, w};
+            x += w + 2;
+        }
+        return out;
+    }
+
+    private static final String[] FOOT = {"Reset module", "HUD Editor", "Done"};
+
+    /** Footer button i of the modules page: {x, w}. */
+    private int[] footButton(int i) {
+        int x = paneX() + paneW();
+        int w = 0;
+        for (int k = FOOT.length - 1; k >= i; k--) {
+            w = textRenderer.getWidth(FOOT[k]) + (k == 2 ? 44 : 18);
+            x -= w + (k == 2 ? 0 : 6);
+        }
+        return new int[]{x, w};
+    }
+
+    private int footY() {
+        return contentY() + contentH() - 20;
+    }
+
+    private float ease(String key, float target) {
+        Float v = eased.get(key);
+        float n = v == null ? target : v + (target - v) * easeK;
+        n = Math.abs(target - n) < 0.01f ? target : n;
+        eased.put(key, n);
+        return n;
+    }
+
+    // ---- render ------------------------------------------------------------------------------------------
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         UiDraw.menuOpen = true;
         try {
-            layoutPanel(); // the world blur comes from Screen.renderBackground; a second applyBlur throws every frame
-            context.fillGradient(0, 0, width, height, 0x38F2F5FA, 0x5CDCE3EE);
+            layoutWindow(); // the world blur comes from Screen.renderBackground; a second applyBlur throws every frame
+            context.fill(0, 0, width, height, 0x59000000);
             if (AeroClient.MODULES == null) {
                 return;
             }
-            context.getMatrices().pushMatrix();
-            context.getMatrices().scale(s, s);
+            long now = System.nanoTime();
+            easeK = lastFrame == 0 ? 1f : 1f - (float) Math.exp(-Math.min(0.1f, (now - lastFrame) / 1e9f) * 18f);
+            lastFrame = now;
+            float open = Math.min(1f, (now - openedAt) / 1.6e8f);
+            float grow = 1f - 0.04f * (1f - open) * (1f - open);
+            var m = context.getMatrices();
+            m.pushMatrix();
+            m.translate(width / 2f, height / 2f);
+            m.scale(grow, grow);
+            m.translate(-width / 2f, -height / 2f);
+            m.scale(s, s);
             try {
-                renderScaled(context, lm(mouseX), lm(mouseY));
+                drawWindow(context, lm(mouseX), lm(mouseY));
             } finally {
-                context.getMatrices().popMatrix();
+                m.popMatrix();
             }
         } catch (Throwable t) {
             context.drawText(textRenderer, Text.literal("Menu draw failed: " + t), 16, 16, 0xFFFF5555, true);
         } finally {
-            UiDraw.fade = 1f;
             UiDraw.menuOpen = false;
         }
     }
 
-    private void renderScaled(DrawContext context, int mx, int my) {
-        if (topTab == 0) {
-            drawHome(context, mx, my);
+    private void drawWindow(DrawContext c, int mx, int my) {
+        UiDraw.window(c, ox, oy, PW, PH);
+        if (AeroClient.CONFIG.menuRain) {
+            MenuRain.draw(c, ox, oy, PW, PH);
+        }
+        drawSidebar(c, mx, my);
+        drawHeader(c, mx, my);
+        int x = contentX();
+        int y = contentY();
+        switch (page) {
+            case WARDROBE -> {
+                if (storeTab == 0) {
+                    wardrobe.render(c, mx, my, ox + SIDEBAR - 2, y - 4, PW - SIDEBAR + 2, contentH() + 12);
+                } else {
+                    shop.render(c, mx, my, x, y, contentW(), contentH() - 8, storeTab);
+                }
+            }
+            case FRIENDS -> drawFriends(c, mx, my);
+            case DESIGN -> designPage.render(c, mx, my, x, y, contentW(), contentH(), easeK);
+            case SETTINGS -> settingsPage.render(c, mx, my, x, y, contentW(), contentH(), easeK);
+            case PROFILES -> profilesPage().render(c, mx, my, x, y, contentW(), contentH());
+            default -> {
+                drawList(c, mx, my);
+                drawPane(c, mx, my);
+                drawFooter(c, mx, my);
+            }
+        }
+    }
+
+    private ProfilesPanel profilesPage() {
+        if (profiles == null) {
+            profiles = new ProfilesPanel();
+        }
+        return profiles;
+    }
+
+    private void drawSidebar(DrawContext c, int mx, int my) {
+        UiDraw.roundRect(c, ox + 1, oy + 1, SIDEBAR - 1, PH - 2, 6, 0x33000000);
+        c.fill(ox + SIDEBAR, oy + 1, ox + SIDEBAR + 1, oy + PH - 1, 0x1AFFFFFF);
+        UiDraw.aeroMark(c, ox + 25, oy + 14, 15, UiDraw.accent());
+        c.getMatrices().pushMatrix();
+        c.getMatrices().translate(ox + 45, oy + 15.5f);
+        c.getMatrices().scale(1.6f, 1.6f);
+        c.drawText(textRenderer, Text.literal("Aero").formatted(Formatting.BOLD), 0, 0, UiDraw.accent(), false);
+        c.getMatrices().popMatrix();
+
+        int cur = navIndex();
+        int pillY = oy + Math.round(ease("nav", navY(cur) - oy)); // the highlight slides to the picked page
+        UiDraw.row(c, ox + 8, pillY, SIDEBAR - 16, NAV_H - 4, false, 1f);
+        for (int i = 0; i < NAV.length; i++) {
+            int y = navY(i);
+            boolean on = i == cur;
+            boolean hover = inside(mx, my, ox + 8, y, SIDEBAR - 16, NAV_H - 4);
+            if (hover && !on) {
+                UiDraw.roundRect(c, ox + 8, y, SIDEBAR - 16, NAV_H - 4, 6, UiDraw.HOVER);
+            }
+            LineIcons.draw(c, NAV[i].icon(), ox + 15, y + 6, 11, on ? UiDraw.accent() : hover ? TEXT : MUTED);
+            Text label = on ? Text.literal(NAV[i].label()).formatted(Formatting.BOLD) : Text.literal(NAV[i].label());
+            c.drawText(textRenderer, label, ox + 32, y + 8, on || hover ? TEXT : MUTED, false);
+        }
+
+        ModUpdater.State update = ModUpdater.state();
+        if (update == ModUpdater.State.IDLE) {
+            ModUpdater.check();
+        }
+        int fy = oy + PH - 32;
+        c.fill(ox + 12, fy - 6, ox + SIDEBAR - 12, fy - 5, 0x1AFFFFFF);
+        UiDraw.aeroMark(c, ox + 13, fy, 8, UiDraw.accent());
+        c.drawText(textRenderer, "Aero Client", ox + 25, fy, UiDraw.SOFT, false);
+        boolean current = update == ModUpdater.State.DEV || update == ModUpdater.State.UPTODATE;
+        c.drawText(textRenderer, fit(current ? "v" + AeroClient.VERSION : ModUpdater.label(), SIDEBAR - 20), ox + 13, fy + 12,
+                update == ModUpdater.State.AVAILABLE ? UiDraw.accent() : MUTED, false);
+    }
+
+    private void drawHeader(DrawContext c, int mx, int my) {
+        int y = oy + 10;
+        int closeX = ox + PW - 27;
+        boolean closeH = inside(mx, my, closeX, y + 1, 18, 18);
+        if (closeH) {
+            UiDraw.roundRect(c, closeX, y + 1, 18, 18, 6, 0xFFD9534F);
+        }
+        c.drawText(textRenderer, "×", closeX + 6, y + 6, closeH ? 0xFFFFFFFF : MUTED, false);
+
+        if (page == MODULES) {
+            int x = contentX();
+            UiDraw.field(c, x, y, 126, 20, searchFocus);
+            LineIcons.draw(c, "search", x + 6, y + 5, 10, searchFocus ? UiDraw.accent() : MUTED);
+            String q = search.isEmpty() && !searchFocus ? "Search everything..."
+                    : search + (searchFocus && System.currentTimeMillis() / 500 % 2 == 0 ? "_" : "");
+            c.drawText(textRenderer, fitLeft(q, 102), x + 20, y + 6, search.isEmpty() ? MUTED : TEXT, false);
+            int[][] chips = chips();
+            for (int i = 0; i < chips.length; i++) {
+                boolean on = i == filter && search.isBlank();
+                boolean hover = inside(mx, my, chips[i][0], y + 1, chips[i][1], 18);
+                if (on || hover) {
+                    UiDraw.row(c, chips[i][0], y + 1, chips[i][1], 18, hover, on ? 1f : 0f);
+                }
+                String f = FILTERS.get(i);
+                c.drawText(textRenderer, f, chips[i][0] + (chips[i][1] - textRenderer.getWidth(f)) / 2, y + 6, on || hover ? TEXT : MUTED, false);
+            }
             return;
         }
-        UiDraw.glass(context, ox, oy, pw, ph, 0, 22);
-        drawTop(context, mx, my);
-        if (topTab == 1) {
-            drawYou(context, mx, my);
-        } else if (topTab == 2) {
-            SIDE_W = 150;
-            RIGHT_W = 200;
-            drawFriends(context, mx, my);
-        } else {
-            drawClient(context, mx, my);
+
+        c.drawText(textRenderer, Text.literal(NAV[navIndex()].label()).formatted(Formatting.BOLD), contentX() + 2, y + 6, TEXT, false);
+        if (page != WARDROBE) {
+            return;
         }
+        if (storeTab > 0) {
+            for (int i = 0; i < STORE_TABS.length; i++) {
+                int x = storeTabX(i);
+                boolean on = storeTab == i + 1;
+                UiDraw.row(c, x, y + 1, 58, 18, inside(mx, my, x, y + 1, 58, 18), on ? 1f : 0f);
+                c.drawText(textRenderer, STORE_TABS[i], x + (58 - textRenderer.getWidth(STORE_TABS[i])) / 2, y + 6, on ? TEXT : MUTED, false);
+            }
+        }
+        int chipW = shardChipW();
+        int chipX = closeX - 8 - chipW;
+        UiDraw.row(c, chipX, y + 1, chipW, 18, inside(mx, my, chipX, y + 1, chipW, 18), 0f);
+        Shards.drawGem(c, chipX + 6, y + 4, 12);
+        c.drawText(textRenderer, Shards.balanceLabel(), chipX + 21, y + 6, TEXT, false);
+        String streak = Shards.streakLabel();
+        c.drawText(textRenderer, streak, chipX - 10 - textRenderer.getWidth(streak), y + 6, MUTED, false);
     }
 
-    private int tabX(int i) {
-        return ox + 118 + i * 74;
-    }
-
-    private int searchX() {
-        return ox + pw - 16 - 20 - 8 - shardChipW() - 8 - 128;
+    private int storeTabX(int i) {
+        return contentX() + 60 + i * 62;
     }
 
     private int shardChipW() {
-        return textRenderer.getWidth(Shards.balanceLabel()) + 26;
+        return textRenderer.getWidth(Shards.balanceLabel()) + 28;
     }
 
-    private void drawTop(DrawContext context, int mx, int my) {
-        int x0 = ox;
-        int y0 = oy;
-        int x1 = ox + pw;
-
-        UiDraw.aeroMark(context, x0 + 16, y0 + 11, 18, UiDraw.accent());
-        context.drawText(textRenderer, Text.literal("Aero"), x0 + 38, y0 + 12, TEXT, false);
-        context.drawText(textRenderer, Text.literal(AeroClient.VERSION), x0 + 38, y0 + 22, MUTED, false);
-
-        if (ModUpdater.state() == ModUpdater.State.IDLE) {
-            ModUpdater.check();
-        }
-        if (y0 >= 24 && ModUpdater.state() != ModUpdater.State.DEV) { // a dev build has nothing to update
-            String ul = ModUpdater.label();
-            int uw = textRenderer.getWidth(ul) + 16;
-            int ux = x1 - uw - 6;
-            boolean uh = inside(mx, my, ux, y0 - 22, uw, 18);
-            UiDraw.pill(context, ux, y0 - 22, uw, 18, uh);
-            context.drawText(textRenderer, Text.literal(ul), ux + 8, y0 - 17,
-                    ModUpdater.state() == ModUpdater.State.AVAILABLE ? UiDraw.accent() : MUTED, false);
-        }
-
-        // Segmented tab control
-        String[] tabs = {"Client", "You", "Friends"};
-        UiDraw.roundRect(context, tabX(0) - 3, y0 + 9, 3 * 74 + 2, 24, 12, 0x12FFFFFF);
-        for (int i = 0; i < 3; i++) {
-            int tx = tabX(i);
-            boolean on = topTab == i;
-            boolean h = inside(mx, my, tx, y0 + 12, 70, 18);
-            if (on) {
-                UiDraw.roundRect(context, tx, y0 + 13, 70, 18, 9, 0x10000000);
-                UiDraw.roundRect(context, tx, y0 + 12, 70, 18, 9, 0x2EFFFFFF);
-                UiDraw.roundBorder(context, tx, y0 + 12, 70, 18, 9, UiDraw.SELECT_RIM);
-            } else if (h) {
-                UiDraw.roundRect(context, tx, y0 + 12, 70, 18, 9, UiDraw.HOVER);
-            }
-            int tw = textRenderer.getWidth(tabs[i]);
-            context.drawText(textRenderer, Text.literal(tabs[i]), tx + (70 - tw) / 2, y0 + 17, on ? TEXT : MUTED, false);
-        }
-
-        if (topTab == 0) {
-            int sx = searchX();
-            UiDraw.field(context, sx, y0 + 10, 128, 22, searchFocus);
-            drawSearchGlyph(context, sx + 8, y0 + 16, searchFocus ? UiDraw.accent() : MUTED);
-            String q = search.isEmpty() && !searchFocus ? "Search" : search + (searchFocus ? "|" : "");
-            context.drawText(textRenderer, Text.literal(fitLeft(q, 96)), sx + 22, y0 + 17,
-                    search.isEmpty() && !searchFocus ? MUTED : TEXT, false);
-        }
-
-        int chipW = shardChipW();
-        int chipX = x1 - 16 - 20 - 8 - chipW;
-        boolean chipH = inside(mx, my, chipX, y0 + 10, chipW, 22);
-        UiDraw.roundRect(context, chipX, y0 + 10, chipW, 22, 11, chipH ? UiDraw.HOVER_FILL : UiDraw.LIFT);
-        UiDraw.roundBorder(context, chipX, y0 + 10, chipW, 22, 11, UiDraw.BORDER_SOFT);
-        Shards.drawGem(context, chipX + 7, y0 + 15, 12);
-        context.drawText(textRenderer, Text.literal(Shards.balanceLabel()), chipX + 22, y0 + 17, TEXT, false);
-
-        int closeX = x1 - 16 - 20;
-        boolean closeH = inside(mx, my, closeX, y0 + 11, 20, 20);
-        UiDraw.roundRect(context, closeX, y0 + 11, 20, 20, 10, closeH ? 0xFFFF5F57 : UiDraw.LIFT);
-        context.drawText(textRenderer, Text.literal("×"), closeX + 7, y0 + 17, closeH ? 0xFFFFFFFF : MUTED, false);
-        UiDraw.divider(context, x0 + 16, y0 + TOP, pw - 32);
-    }
-
-    private static void drawSearchGlyph(DrawContext context, int x, int y, int col) {
-        for (int a = 0; a < 360; a += 30) {
-            double rad = Math.toRadians(a);
-            int px = x + 3 + (int) Math.round(Math.cos(rad) * 3);
-            int py = y + 3 + (int) Math.round(Math.sin(rad) * 3);
-            context.fill(px, py, px + 1, py + 1, col);
-        }
-        context.fill(x + 6, y + 6, x + 8, y + 8, col);
-        context.fill(x + 7, y + 7, x + 9, y + 9, col);
-    }
-
-    /** Keeps the end of a string visible (search field while typing). */
-    private String fitLeft(String text, int maxW) {
-        if (textRenderer.getWidth(text) <= maxW) {
-            return text;
-        }
-        String cut = text;
-        while (cut.length() > 1 && textRenderer.getWidth("…" + cut) > maxW) {
-            cut = cut.substring(1);
-        }
-        return "…" + cut;
-    }
-
-    // ---- Client tab: cards ------------------------------------------------------------------
-
-    static int catColor(Category category) {
-        if (category == null) {
-            return 0xFF3B82F6;
-        }
-        return switch (category) {
-            case PVP -> 0xFFEF4444;
-            case HUD -> 0xFF0EA5E9;
-            case RENDER -> 0xFF8B5CF6;
-            case PLAYER -> 0xFF10B981;
-            case MISC -> 0xFF64748B;
-            case PERFORMANCE -> 0xFFF59E0B;
-            case PREVIEW -> 0xFFEC4899;
-        };
-    }
-
-    private static int cardColor(CardDef c) {
-        return c.kind() == 1 ? 0xFF14B8A6 : c.kind() == 2 ? 0xFF6366F1 : catColor(c.category());
-    }
-
-
-    // ---- Client tab: home cards, center panel, category carousel ---------------------------------
-
-    private static final int CARD_W = 136;
-    private static final int CARD_H = 156;
-    private static final int QUICK_W = 80;
-    private static final int QUICK_H = 70;
-    private static final int PANEL_W = 380;
-    private static final String[] QUICK = {"Wardrobe", "Search", "Friends", "Profiles", "HUD", "Settings"};
-
-    private int vw() {
-        return Math.round(width / s);
-    }
-
-    private int vh() {
-        return Math.round(height / s);
-    }
-
-    /** Categories only (Profiles / HUD Editor live in the quick row). */
-    private List<Integer> categoryCards() {
-        List<Integer> out = new ArrayList<>();
-        for (int i = 0; i < CARDS.size(); i++) {
-            if (CARDS.get(i).kind() == 0) {
-                out.add(i);
-            }
-        }
-        return out;
-    }
-
-    private boolean panelOpen() {
-        return openCard >= 0 || searchView;
-    }
-
-    private int panelX() {
-        return (vw() - PANEL_W) / 2;
-    }
-
-    private int panelY() {
-        return Math.round(vh() * 0.15f);
-    }
-
-    private int panelH() {
-        return Math.round(vh() * 0.66f);
-    }
-
-    private int titleY() {
-        return panelOpen() ? Math.round(vh() * 0.04f) : Math.round(vh() * 0.17f);
-    }
-
-    /** Home: one row of category cards. Open: the categories around the selected one, two on each side. */
-    private int[] homeCard(int slot, int count) {
-        int gap = 14;
-        int total = count * CARD_W + (count - 1) * gap;
-        int x = (vw() - total) / 2 + slot * (CARD_W + gap);
-        return new int[]{x, Math.round(vh() * 0.36f), CARD_W, CARD_H};
-    }
-
-    /** Side card k (-2, -1, 1, 2) next to the center panel. */
-    private int[] sideCard(int k) {
-        int gap = 16;
-        int y = panelY() + (panelH() - CARD_H) / 2;
-        int x = k < 0 ? panelX() - gap - (-k) * (CARD_W + gap) + gap : panelX() + PANEL_W + gap + (k - 1) * (CARD_W + gap);
-        return new int[]{x, y, CARD_W, CARD_H};
-    }
-
-    private int[] quickCard(int i) {
-        int gap = 10;
-        int total = QUICK.length * QUICK_W + (QUICK.length - 1) * gap;
-        int y = panelOpen() ? panelY() + panelH() + 12 : Math.round(vh() * 0.36f) + CARD_H + 34;
-        return new int[]{(vw() - total) / 2 + i * (QUICK_W + gap), y, QUICK_W, QUICK_H};
-    }
-
-    private void glassCard(DrawContext c, int x, int y, int w, int h, int r, float hover, boolean active) {
-        UiDraw.frost(c, x, y, w, h, r, hover, active);
-    }
-
-    // Live rectangles: every card eases toward where it belongs (home slot, side slot or the open panel) each
-    // frame. That one rule gives the card-to-panel morph, the carousel slide and the hover grow.
-    private final java.util.Map<Integer, float[]> anim = new java.util.HashMap<>(); // x, y, w, h, alpha, hover
-    private long animNanos;
-    private float animK;
-
-    private void animStep() {
-        long now = System.nanoTime();
-        float dt = animNanos == 0 ? 0f : Math.min(0.1f, (now - animNanos) / 1e9f);
-        animNanos = now;
-        animK = 1f - (float) Math.exp(-dt * 13f);
-    }
-
-    /** Moves key toward the target; the first time it starts a little lower and invisible, so the menu fades in. */
-    private float[] ease(int key, float x, float y, float w, float h, float alpha, boolean hover) {
-        float[] a = anim.get(key);
-        if (a == null) {
-            a = new float[]{x, y + 14, w, h, 0f, 0f};
-            anim.put(key, a);
-        }
-        float[] t = {x, y, w, h, alpha, hover ? 1f : 0f};
-        for (int i = 0; i < 6; i++) {
-            a[i] += (t[i] - a[i]) * (i == 5 ? Math.min(1f, animK * 1.5f) : animK);
-            if (Math.abs(t[i] - a[i]) < 0.02f) {
-                a[i] = t[i];
-            }
-        }
-        return a;
-    }
-
-    private float[] ease(int key, int[] r, float alpha, boolean hover) {
-        return ease(key, r[0], r[1], r[2], r[3], alpha, hover);
-    }
-
-    /** Scales everything drawn until popMatrix around the middle of a (the hover grow). */
-    private void pushGrow(DrawContext c, float[] a, float amount) {
-        float g = 1f + amount * a[5];
-        float cx = a[0] + a[2] / 2f;
-        float cy = a[1] + a[3] / 2f;
-        c.getMatrices().pushMatrix();
-        c.getMatrices().translate(cx, cy);
-        c.getMatrices().scale(g, g);
-        c.getMatrices().translate(-cx, -cy);
-    }
-
-    /** Pixel icon drawn k times larger, centered on (cx, cy). */
-    private void bigIcon(DrawContext c, CardDef card, int cx, int cy, float k, int col) {
-        c.getMatrices().pushMatrix();
-        c.getMatrices().translate(cx - 5 * k, cy - 5 * k);
-        c.getMatrices().scale(k, k);
-        drawCardIcon(c, card, 0, 0, col);
-        c.getMatrices().popMatrix();
-    }
-
-    private void quickIcon(DrawContext c, int i, int cx, int cy, float k, int col) {
-        c.getMatrices().pushMatrix();
-        c.getMatrices().translate(cx - 5 * k, cy - 5 * k);
-        c.getMatrices().scale(k, k);
-        LineIcons.draw(c, switch (i) {
-            case 0 -> "wardrobe";
-            case 1 -> "search";
-            case 2 -> "friends";
-            case 3 -> "layers";
-            case 4 -> "hud";
-            default -> "gear";
-        }, 0, 0, 10, col);
-        c.getMatrices().popMatrix();
-    }
-
-    private void drawCategoryCard(DrawContext c, int cardIndex, float[] a, boolean active) {
-        if (a[4] < 0.03f) {
-            return;
-        }
-        CardDef card = CARDS.get(cardIndex);
-        int x = Math.round(a[0]);
-        int y = Math.round(a[1]);
-        int w = Math.round(a[2]);
-        int h = Math.round(a[3]);
-        UiDraw.fade = a[4];
-        pushGrow(c, a, 0.14f);
+    private void drawList(DrawContext c, int mx, int my) {
+        int x = contentX();
+        int y0 = contentY();
+        int h = contentH();
+        int w = LIST_W - 8;
+        listScroll = Math.max(0, Math.min(listScroll, listContentH - h));
+        listShown += (listScroll - listShown) * easeK;
+        Module hovered = moduleAt(mx, my);
+        c.enableScissor(x, y0, x + LIST_W, y0 + h);
         try {
-            glassCard(c, x, y, w, h, 16, a[5], active);
-            int col = UiDraw.fa(TEXT);
-            bigIcon(c, card, x + w / 2, y + h / 2 - 20, 4f, col);
-            if ((col >>> 24) >= 8) {
-                String t = card.title();
-                float k = 1.3f;
-                c.getMatrices().pushMatrix();
-                c.getMatrices().translate(x + (w - textRenderer.getWidth(t) * k) / 2f, y + h / 2f + 20);
-                c.getMatrices().scale(k, k);
-                c.drawText(textRenderer, Text.literal(t), 0, 0, col, false);
-                c.getMatrices().popMatrix();
-                c.fill(x + w / 2 - 11, y + h / 2 + 37, x + w / 2 + 11, y + h / 2 + 38, UiDraw.fa(active ? UiDraw.accent() : 0x66FFFFFF));
+            if (rows.isEmpty()) {
+                c.drawText(textRenderer, !search.isBlank() ? "Nothing found." : filter == FAVORITES
+                        ? "Star a module to keep it here." : "Nothing is switched on.", x + 6, y0 + 8, MUTED, false);
+            }
+            for (Row r : rows) {
+                int y = y0 + r.y() - Math.round(listShown);
+                if (y + ROW_H < y0 || y > y0 + h) {
+                    continue;
+                }
+                if (r.module() == null) {
+                    SettingsPanel.sectionHeader(c, textRenderer, x, y, w, r.header().title + " modules");
+                } else {
+                    drawModule(c, r.module(), x, y, w, r.module() == hovered, mx);
+                }
             }
         } finally {
+            c.disableScissor();
+        }
+        UiDraw.scrollbar(c, x + LIST_W - 5, y0, h, Math.round(listShown), listContentH, h);
+    }
+
+    private void drawModule(DrawContext c, Module m, int x, int y, int w, boolean hover, int mx) {
+        float on = settingsOnly(m) ? 0f : ease("on/" + m.name, m.enabled() ? 1f : 0f);
+        UiDraw.row(c, x, y, w, ROW_H - 4, hover, m == selected ? 1f : on * 0.45f);
+        UiDraw.roundRect(c, x + 4, y + 4, 18, 18, 5, 0x1CFFFFFF);
+        ItemStack icon = ModuleIcons.of(m.name);
+        if (icon.isEmpty()) {
+            LineIcons.draw(c, categoryIcon(m.category), x + 8, y + 8, 10, UiDraw.accent());
+        } else {
+            c.getMatrices().pushMatrix();
+            c.getMatrices().translate(x + 6, y + 6);
+            c.getMatrices().scale(0.875f, 0.875f);
+            c.drawItem(icon, 0, 0);
             c.getMatrices().popMatrix();
-            UiDraw.fade = 1f;
         }
-    }
-
-    /** Where category slot i sits: home row, a side slot (-2..2, +-3 = parked out of sight) or the open panel. */
-    private int sideSlot(List<Integer> cats, int i) {
-        int n = cats.size();
-        if (searchView) {
-            return i < 2 ? i - 2 : i < 4 ? i - 1 : 3;
-        }
-        int d = Math.floorMod(i - cats.indexOf(openCard), n);
-        if (d == 0) {
-            return 0;
-        }
-        return d <= 2 ? d : d >= n - 2 ? d - n : d <= n / 2 ? 3 : -3;
-    }
-
-    private void drawHome(DrawContext context, int mx, int my) {
-        animStep();
-        // Big title: the mark and the name, centered.
-        String name = "Aero";
-        float k = 4f;
-        int tw = Math.round(textRenderer.getWidth(name) * k);
-        int markW = Math.round(9 * k);
-        float[] ta = ease(-3, (vw() - tw - markW - 10) / 2f, titleY(), 0, 0, 1f, false);
-        int tx = Math.round(ta[0]);
-        int ty = Math.round(ta[1]);
-        UiDraw.fade = ta[4];
-        UiDraw.aeroMark(context, tx, ty - 2, markW, UiDraw.fa(UiDraw.accent()));
-        if (ta[4] > 0.05f) {
-            context.getMatrices().pushMatrix();
-            context.getMatrices().translate(tx + markW + 10, ty);
-            context.getMatrices().scale(k, k);
-            context.drawText(textRenderer, Text.literal(name), 0, 0, UiDraw.fa(TEXT), false);
-            context.getMatrices().popMatrix();
-        }
-        UiDraw.fade = 1f;
-
-        List<Integer> cats = categoryCards();
-        float[] panel = null;
-        // The most-hovered home card is drawn last, so its grow lies on top of its neighbours instead of under them.
-        int topIdx = -1;
-        float[] topA = null;
-        for (int i = 0; i < cats.size(); i++) {
-            int idx = cats.get(i);
-            if (!panelOpen()) {
-                int[] r = homeCard(i, cats.size());
-                float[] a = ease(idx, r, 1f, inside(mx, my, r[0], r[1], r[2], r[3]));
-                if (a[5] > 0.01f && (topA == null || a[5] > topA[5])) {
-                    if (topA != null) {
-                        drawCategoryCard(context, topIdx, topA, false);
-                    }
-                    topIdx = idx;
-                    topA = a;
-                } else {
-                    drawCategoryCard(context, idx, a, false);
-                }
-                continue;
-            }
-            int slot = sideSlot(cats, i);
-            if (slot == 0) {
-                panel = ease(idx, panelX(), panelY(), PANEL_W, panelH(), 1f, false);
-                continue;
-            }
-            int[] r = sideCard(slot);
-            boolean parked = Math.abs(slot) > 2;
-            drawCategoryCard(context, idx, ease(idx, r, parked ? 0f : 1f, !parked && inside(mx, my, r[0], r[1], r[2], r[3])), false);
-        }
-        if (topA != null) {
-            drawCategoryCard(context, topIdx, topA, false);
-        }
-        if (searchView) {
-            if (!anim.containsKey(-2)) {
-                int[] q = quickCard(1);
-                anim.put(-2, new float[]{q[0], q[1], q[2], q[3], 1f, 0f});
-            }
-            panel = ease(-2, panelX(), panelY(), PANEL_W, panelH(), 1f, false);
+        int right = x + w - 35;
+        if (settingsOnly(m)) {
+            c.drawText(textRenderer, "›", x + w - 14, y + 9, MUTED, false);
         } else {
-            anim.remove(-2);
+            UiDraw.toggle(c, right, y + 5, on);
         }
-        if (panel != null) {
-            drawCenterPanel(context, mx, my, panel);
+        boolean fav = favorite(m);
+        if (fav || hover) {
+            right -= 14;
+            boolean starH = hover && mx >= right - 3 && mx < right + 11;
+            LineIcons.draw(c, fav ? "star_on" : "star", right, y + 8, 10, fav ? 0xFFFFC94D : starH ? TEXT : MUTED);
         }
-
-        for (int i = 0; i < QUICK.length; i++) {
-            int[] r = quickCard(i);
-            boolean active = (i == 1 && searchView);
-            float[] a = ease(100 + i, r, 1f, inside(mx, my, r[0], r[1], r[2], r[3]));
-            int x = Math.round(a[0]);
-            int y = Math.round(a[1]);
-            UiDraw.fade = a[4];
-            pushGrow(context, a, 0.03f);
-            try {
-                glassCard(context, x, y, r[2], r[3], 12, a[5], active);
-                int col = UiDraw.fa(TEXT);
-                quickIcon(context, i, x + r[2] / 2, y + 26, 2.6f, col);
-                if ((col >>> 24) >= 8) {
-                    String lab = QUICK[i];
-                    context.drawText(textRenderer, Text.literal(lab), x + (r[2] - textRenderer.getWidth(lab)) / 2, y + 50, col, false);
-                }
-            } finally {
-                context.getMatrices().popMatrix();
-                UiDraw.fade = 1f;
-            }
+        int key = m.style().toggleKey;
+        if (key >= 0) {
+            String k = keyLabel(key);
+            right -= textRenderer.getWidth(k) + 6;
+            c.drawText(textRenderer, k, right, y + 9, MUTED, false);
         }
+        c.drawText(textRenderer, fit(m.name, right - 4 - (x + 28)), x + 28, y + 9, m.enabled() || hover ? TEXT : UiDraw.SOFT, false);
     }
 
-    /** The open category (list or one module's settings) or Search, in one glass panel. */
-    private void drawCenterPanel(DrawContext context, int mx, int my, float[] a) {
-        // a = the live rect: it grows out of the clicked card, so the header slides from the card's icon spot
-        // to the panel's and the content is revealed by the growing clip.
-        float p = Math.max(0f, Math.min(1f, (a[2] - CARD_W) / (float) (PANEL_W - CARD_W)));
-        int ax = Math.round(a[0]);
-        int ay = Math.round(a[1]);
-        int aw = Math.round(a[2]);
-        int ah = Math.round(a[3]);
-        UiDraw.fade = a[4];
-        try {
-            drawCenterPanelBody(context, mx, my, ax, ay, aw, ah, p);
-        } finally {
-            UiDraw.fade = 1f;
-        }
-    }
-
-    private void drawCenterPanelBody(DrawContext context, int mx, int my, int ax, int ay, int aw, int ah, float p) {
-        UiDraw.glass(context, ax, ay, aw, ah, 0, 16);
-        int x = panelX();
-        int y = panelY();
-        int w = PANEL_W;
-        int h = panelH();
-        int cx = ax + aw / 2;
-        int hy = ay + Math.round((1f - p) * (ah / 2f - 14 - 17));
-        String title;
-        if (searchView) {
-            title = "Search";
-            context.getMatrices().pushMatrix();
-            context.getMatrices().translate(cx - 9, hy + 8);
-            context.getMatrices().scale(1.8f, 1.8f);
-            LineIcons.draw(context, "search", 0, 0, 10, TEXT);
-            context.getMatrices().popMatrix();
-        } else {
-            CardDef card = CARDS.get(openCard);
-            title = card.title();
-            bigIcon(context, card, cx, hy + 17, 1.8f, TEXT);
-        }
-        context.drawText(textRenderer, Text.literal(title), cx - textRenderer.getWidth(title) / 2, hy + 32, TEXT, false);
-        context.fill(cx - 10, hy + 44, cx + 10, hy + 45, UiDraw.accent());
-        if (p < 0.85f) {
-            return;
-        }
-        // the last few pixels of travel: the content rides along with the panel instead of waiting at its final spot
-        int dx = cx - (x + w / 2);
-        int dy = ay - y;
-        context.enableScissor(ax, ay, ax + aw, ay + ah);
-        context.getMatrices().pushMatrix();
-        context.getMatrices().translate(dx, dy);
-        try {
-            drawCenterContent(context, mx - dx, my - dy, x, y, w, h, x + w / 2);
-        } finally {
-            context.getMatrices().popMatrix();
-            context.disableScissor();
-        }
-    }
-
-    private void drawCenterContent(DrawContext context, int mx, int my, int x, int y, int w, int h, int cx) {
-        int top = y + 52;
-
-        if (searchView) {
-            UiDraw.field(context, x + 12, top, w - 24, 20, searchFocus);
-            String q = search.isEmpty() && !searchFocus ? "Type to search modules and settings" : search + (searchFocus && (System.currentTimeMillis() / 500) % 2 == 0 ? "_" : "");
-            context.drawText(textRenderer, Text.literal(fitLeft(q, w - 44)), x + 22, top + 6, search.isEmpty() ? MUTED : TEXT, false);
-            top += 28;
-        }
-
-        if (moduleView && selected != null && !searchView) {
-            String back = "Back to " + CARDS.get(openCard).title();
-            boolean bh = inside(mx, my, x + 12, top, w - 24, 18);
-            UiDraw.pill(context, x + 12, top, w - 24, 18, bh);
-            context.drawText(textRenderer, Text.literal(back), cx - textRenderer.getWidth(back) / 2, top + 5, TEXT, false);
-            paneX = x + 2;
-            paneY = top + 22;
-            RIGHT_W = w - 4;
-            paneBottom = y + h - 4;
-            drawRight(context, mx, my);
-            return;
-        }
-        listX0 = x + 10;
-        listY0 = top;
-        listW0 = w - 16;
-        listH0 = y + h - 10 - top;
-        if (searchView && search.isBlank()) {
-            return;
-        }
-        drawList(context, mx, my);
-    }
-
-    private void openCategory(int cardIndex) {
-        searchView = false;
-        search = "";
-        searchFocus = false;
-        moduleView = false;
-        openCardAt(cardIndex);
-    }
-
-    private boolean clickHome(int mx, int my) {
-        for (int i = 0; i < QUICK.length; i++) {
-            int[] r = quickCard(i);
-            if (inside(mx, my, r[0], r[1], r[2], r[3])) {
-                switch (i) {
-                    case 0 -> {
-                        topTab = 1;
-                        youTab = 0;
-                    }
-                    case 1 -> {
-                        searchView = !searchView;
-                        searchFocus = searchView;
-                        search = "";
-                        moduleView = false;
-                        if (searchView) {
-                            openCard = -1;
-                        }
-                        rebuild();
-                    }
-                    case 2 -> topTab = 2;
-                    case 3 -> client.setScreen(new ProfilesScreen(this));
-                    case 4 -> client.setScreen(new HudLayoutScreen(this));
-                    default -> client.setScreen(new SettingsScreen(this));
-                }
-                return true;
-            }
-        }
-        List<Integer> cats = categoryCards();
-        if (!panelOpen()) {
-            for (int i = 0; i < cats.size(); i++) {
-                int[] r = homeCard(i, cats.size());
-                if (inside(mx, my, r[0], r[1], r[2], r[3])) {
-                    openCategory(cats.get(i));
-                    return true;
-                }
-            }
-            return false;
-        }
-        for (int k2 : new int[]{-2, -1, 1, 2}) {
-            int[] r = sideCard(k2);
-            if (inside(mx, my, r[0], r[1], r[2], r[3])) {
-                int idx;
-                if (searchView) {
-                    idx = cats.get(Math.floorMod((k2 < 0 ? k2 + 2 : k2 + 1), cats.size()));
-                } else {
-                    idx = cats.get(Math.floorMod(Math.max(0, cats.indexOf(openCard)) + k2, cats.size()));
-                }
-                openCategory(idx);
-                return true;
-            }
-        }
-        int x = panelX();
-        int y = panelY();
-        if (!inside(mx, my, x, y, PANEL_W, panelH())) {
-            return false;
-        }
-        int top = y + 52;
-        if (searchView) {
-            if (inside(mx, my, x + 12, top, PANEL_W - 24, 20)) {
-                searchFocus = true;
-                return true;
-            }
-        }
-        if (moduleView && selected != null && !searchView) {
-            if (inside(mx, my, x + 12, top, PANEL_W - 24, 18)) {
-                moduleView = false;
-                return true;
-            }
-            if (inside(mx, my, paneX + RIGHT_W - 42, paneY + 10, 28, 16)) {
-                selected.toggle();
-                AeroClient.CONFIG.save();
-                return true;
-            }
-            if (inside(mx, my, paneX + RIGHT_W - 42 - 46, paneY + 9, 40, 16)) {
-                resetModule(selected);
-                AeroClient.CONFIG.save();
-                return true;
-            }
-            if (clickSelectedSettings(mx, my)) {
-                AeroClient.CONFIG.save();
-            }
-            return true;
-        }
-        int rowY = listY0 - scroll;
-        Category last = null;
-        for (Module module : visible) {
-            if (searching() && module.category != last) {
-                last = module.category;
-                rowY += 20;
-            }
-            if (inside(mx, my, listX0, rowY, listW0, ROW_H - 2) && my >= listY0 && my <= listY0 + listH0) {
-                if (mx >= listX0 + listW0 - 48) {
-                    module.toggle();
-                    AeroClient.CONFIG.save();
-                    Notifications.toggled(module);
-                    return true;
-                }
-                if (selected != module) {
-                    focusedTextSetting = null;
-                    accentFocus = false;
-                    capturingKeybind = null;
-                    settingsScroll = 0;
-                }
-                selected = module;
-                if (searchView) { // jump to the module's category with its settings open
-                    for (int i = 0; i < CARDS.size(); i++) {
-                        if (CARDS.get(i).category() == module.category) {
-                            openCategory(i);
-                        }
-                    }
-                    selected = module;
-                }
-                moduleView = true;
-                return true;
-            }
-            rowY += ROW_H;
-        }
-        return true;
-    }
-
-    private void drawClient(DrawContext context, int mx, int my) {
-        drawSidebar(context, mx, my);
-        UiDraw.innerCard(context, bodyX(), contentY(), bodyW(), contentH0());
-        if (searching()) {
-            drawExpanded(context, mx, my, "Search", "\"" + search.trim() + "\"", null);
-            return;
-        }
-        CardDef c = CARDS.get(openCard);
-        int on = 0;
-        for (Module m : visible) {
-            if (m.enabled()) {
-                on++;
-            }
-        }
-        drawExpanded(context, mx, my, c.title(), visible.size() + " modules · " + on + " on", c.category());
-    }
-
-    /** Categories as round rows (selected = accent tint), then Profiles and HUD Editor. */
-    private void drawSidebar(DrawContext context, int mx, int my) {
-        UiDraw.innerCard(context, contentX(), contentY(), SB, contentH0());
-        for (int i = 0; i < CARDS.size(); i++) {
-            CardDef c = CARDS.get(i);
-            int[] r = sideRow(i);
-            if (c.kind() != 0 && CARDS.get(i - 1).kind() == 0) {
-                context.fill(r[0] + 6, r[1] - 7, r[0] + r[2] - 6, r[1] - 6, 0x1FFFFFFF);
-            }
-            boolean sel = c.kind() == 0 && i == openCard && !searching();
-            if (sel) {
-                UiDraw.roundRect(context, r[0], r[1], r[2], r[3], 12, UiDraw.withAlpha(UiDraw.accent(), 0x28));
-            } else if (inside(mx, my, r[0], r[1], r[2], r[3])) {
-                UiDraw.roundRect(context, r[0], r[1], r[2], r[3], 12, UiDraw.HOVER);
-            }
-            int col = cardColor(c);
-            UiDraw.roundRect(context, r[0] + 4, r[1] + 3, 18, 18, 9, UiDraw.withAlpha(col, 0x22));
-            drawCardIcon(context, c, r[0] + 8, r[1] + 7, col);
-            context.drawText(textRenderer, Text.literal(c.title()), r[0] + 28, r[1] + 8, sel ? TEXT : UiDraw.SOFT, false);
-            if (c.kind() == 0) {
-                int on = 0;
-                for (Module m : AeroClient.MODULES.all) {
-                    if (m.category == c.category() && m.enabled()) {
-                        on++;
-                    }
-                }
-                if (on > 0) {
-                    String n = String.valueOf(on);
-                    context.drawText(textRenderer, Text.literal(n), r[0] + r[2] - 8 - textRenderer.getWidth(n), r[1] + 8, MUTED, false);
-                }
-            }
-        }
-    }
-
-    private static void drawCardIcon(DrawContext context, CardDef c, int x, int y, int col) {
-        if (c.kind() == 1) {
-            LineIcons.draw(context, "sliders", x, y, 10, col);
-        } else if (c.kind() == 2) {
-            LineIcons.draw(context, "hud", x, y, 10, col);
-        } else {
-            iconForCategory(context, c.category(), x, y, col);
-        }
-    }
-
-    /** The open category (or search results): module list on the left, settings of the picked module on the right. */
-    private void drawExpanded(DrawContext context, int mx, int my, String title, String sub, Category category) {
-        int x = bodyX();
-        int y = contentY();
-        int w = bodyW();
-        int h = contentH0();
-        if (category != null) {
-            UiDraw.roundRect(context, x + 10, y + 9, 22, 22, 11, UiDraw.withAlpha(catColor(category), 0x24));
-            iconForCategory(context, category, x + 16, y + 15, catColor(category));
-        } else { // search results: the round button clears the search
-            boolean backH = inside(mx, my, x + 10, y + 9, 22, 22);
-            UiDraw.roundRect(context, x + 10, y + 9, 22, 22, 11, backH ? UiDraw.HOVER_FILL : UiDraw.LIFT);
-            context.drawText(textRenderer, Text.literal("‹"), x + 18, y + 16, backH ? UiDraw.accent() : TEXT, false);
-        }
-        int tx = x + 38;
-        context.drawText(textRenderer, Text.literal(title), tx, y + 10, TEXT, false);
-        context.drawText(textRenderer, Text.literal(fit(sub, w / 2 - 80)), tx, y + 21, MUTED, false);
-
-        listX0 = x + 8;
-        listY0 = y + 38;
-        listW0 = w * 46 / 100;
-        listH0 = h - 44;
-        paneX = listX0 + listW0 + 10;
-        paneY = y + 4;
-        RIGHT_W = x + w - 6 - paneX;
-        paneBottom = y + h - 2;
-        context.fill(paneX - 5, y + 12, paneX - 4, y + h - 12, 0x1FFFFFFF);
-        drawList(context, mx, my);
-        drawRight(context, mx, my);
-    }
-
-    private void drawList(DrawContext context, int mx, int my) {
-        int x = listX0;
-        int y0 = listY0;
-        int w = listW0;
-        int view = listH0;
-        scroll = Math.max(0, Math.min(scroll, Math.max(0, contentH() - view)));
-        context.enableScissor(x, y0, x + w, y0 + view);
-        try {
-            if (visible.isEmpty()) {
-                context.drawText(textRenderer, Text.literal("No modules match."), x + 12, y0 + 16, MUTED, false);
-            }
-            int y = y0 - scroll;
-            Category last = null;
-            int bottom = y0 + view;
-            for (Module module : visible) {
-                if (searching() && module.category != last) {
-                    last = module.category;
-                    if (y + 20 >= y0 && y <= bottom) {
-                        context.drawText(textRenderer, Text.literal(last.title.toUpperCase(Locale.ROOT)),
-                                x + 10, y + 7, catColor(last), false);
-                    }
-                    y += 20;
-                }
-                if (y + ROW_H < y0) {
-                    y += ROW_H;
-                    continue;
-                }
-                if (y > bottom) {
-                    break;
-                }
-                boolean h = inside(mx, my, x, y, w, ROW_H - 2) && my >= y0 && my < bottom;
-                boolean sel = module == selected;
-                int rh = ROW_H - 4;
-                if (sel) {
-                    UiDraw.roundRect(context, x + 2, y, w - 8, rh, rh / 2, UiDraw.withAlpha(UiDraw.accent(), 0x28));
-                } else if (h) {
-                    UiDraw.roundRect(context, x + 2, y, w - 8, rh, rh / 2, UiDraw.HOVER);
-                }
-                drawModIcon(context, module, x + 12, y + (rh - 10) / 2);
-                int key = module.style().toggleKey;
-                int chipW = 0;
-                if (key >= 0) {
-                    String kl = keyLabel(key);
-                    chipW = textRenderer.getWidth(kl) + 8;
-                    int kx = x + w - 50 - chipW;
-                    UiDraw.roundRect(context, kx, y + (rh - 12) / 2, chipW, 12, 4, UiDraw.LIFT);
-                    context.drawText(textRenderer, Text.literal(kl), kx + 4, y + (rh - 12) / 2 + 2, MUTED, false);
-                    chipW += 6;
-                }
-                // Module names a size up from the rest of the menu text, so the list reads at a glance.
-                context.getMatrices().pushMatrix();
-                context.getMatrices().translate(x + 32, y + (rh - 10) / 2f);
-                context.getMatrices().scale(NAME_SCALE, NAME_SCALE);
-                context.drawText(textRenderer, Text.literal(fit(module.name, Math.round((w - 90 - chipW) / NAME_SCALE))), 0, 0,
-                        module.enabled() ? TEXT : UiDraw.SOFT, false);
-                context.getMatrices().popMatrix();
-                drawSwitch(context, x + w - 42, y + (rh - 16) / 2, module.enabled());
-                y += ROW_H;
-            }
-        } finally {
-            context.disableScissor();
-        }
-        UiDraw.scrollbar(context, x + w - 4, y0, view, scroll, contentH(), view);
-    }
-
-    private void drawRight(DrawContext context, int mx, int my) {
-        int x = paneX;
-        int y0 = paneY;
-        int y1 = paneBottom;
-        context.fill(x, y0, (paneX + RIGHT_W), y1, 0);
-        context.fill(x, y0, x + 1, y1, 0);
-
-        if (selected == null) {
-            context.drawText(textRenderer, Text.literal("Settings"), x + 16, y0 + 16, TEXT, false);
-            context.drawText(textRenderer, Text.literal("Pick a module on the left."), x + 16, y0 + 32, MUTED, false);
-            return;
-        }
-
-        context.drawText(textRenderer, Text.literal(fit(selected.name, RIGHT_W - 110)), x + 14, y0 + 12, TEXT, false);
-        drawSwitch(context, (paneX + RIGHT_W) - 42, y0 + 10, selected.enabled());
-        boolean resetHover = inside(mx, my, (paneX + RIGHT_W) - 42 - 46, y0 + 9, 40, 16);
-        UiDraw.pill(context, (paneX + RIGHT_W) - 42 - 46, y0 + 9, 40, 16, resetHover);
-        context.drawText(textRenderer, Text.literal("Reset"), (paneX + RIGHT_W) - 42 - 46 + 6, y0 + 13,
-                resetHover ? TEXT : MUTED, false);
-        wrap(context, selected.description, x + 14, y0 + 30, RIGHT_W - 28, MUTED, 3);
-        UiDraw.divider(context, x + 14, settingsStartY() - 8, RIGHT_W - 28);
-
-        if (scrollModule != selected) {
-            scrollModule = selected;
-            settingsScroll = 0;
-        }
-        int viewTop = settingsStartY() - 6;
-        int viewBottom = settingsViewBottom();
-        settingsScroll = Math.max(0, Math.min(settingsScroll, Math.max(0, settingsContentH - (viewBottom - viewTop))));
-        int contentStart = settingsStartY() - settingsScroll;
-        int y = contentStart;
-        context.enableScissor(x + 1, viewTop, (paneX + RIGHT_W), viewBottom);
-        try {
-        Module.ModuleStyle style = selected.style();
-        String keyLabel = "Emotes".equals(selected.name) ? "Hold Key" : "Toggle Key";
-        context.drawText(textRenderer, Text.literal(keyLabel), x + 14, y + 4, MUTED, false);
-        String keyName = capturingKeybind == selected ? "Press a key..." : keyLabel(style.toggleKey);
-        int kpw = pillW(keyLabel);
-        int kpx = x + RIGHT_W - 14 - kpw;
-        UiDraw.pill(context, kpx, y - 3, kpw, 20, capturingKeybind == selected);
-        keyName = fit(keyName, kpw - 8);
-        int kw = textRenderer.getWidth(keyName);
-        context.drawText(textRenderer, Text.literal(keyName), kpx + (kpw - kw) / 2, y + 3, TEXT, false);
-        y += 28;
-
-        if ("Emotes".equals(selected.name)) {
-            context.drawText(textRenderer, Text.literal("Edit pose"), x + 14, y + 4, TEXT, false);
-            int ppw = pillW("Edit pose");
-            int ppx = x + RIGHT_W - 14 - ppw;
-            boolean poseH = inside(mx, my, ppx, y - 3, ppw, 20);
-            UiDraw.pill(context, ppx, y - 3, ppw, 20, poseH);
-            int ow = textRenderer.getWidth("Open");
-            context.drawText(textRenderer, Text.literal("Open"), ppx + (ppw - ow) / 2, y + 3, TEXT, false);
-            y += 28;
-        }
-
-        List<String> tabs = tabsFor(selected);
-        if (!tabs.isEmpty()) {
-            String active = currentTab(selected);
-            int tabX = x + 14;
-            int tabW = (RIGHT_W - 28) / tabs.size();
-            for (String tabName : tabs) {
-                boolean on = tabName.equals(active);
-                UiDraw.pill(context, tabX, y - 3, tabW - 4, 20, on);
-                int tw = textRenderer.getWidth(tabName);
-                context.drawText(textRenderer, Text.literal(tabName), tabX + (tabW - 4 - tw) / 2, y + 3,
-                        on ? TEXT : MUTED, false);
-                tabX += tabW;
-            }
-            y += 28;
-        }
-
-        if (selected.settings.isEmpty() && !"Emotes".equals(selected.name)) {
-            context.drawText(textRenderer, Text.literal("No extra options."), x + 14, y, MUTED, false);
-        }
-        for (Module.Setting setting : selected.settings) {
-            if (!settingVisible(setting)) {
-                continue;
-            }
-            int indent = setting.nestUnder == null ? 0 : 12;
-            int tx = x + 14 + indent;
-            if (setting.numeric) {
-                context.drawText(textRenderer, Text.literal(setting.name), tx, y, TEXT, false);
-                String val = setting.kind == Module.Setting.Kind.FLOAT
-                        ? (Math.abs(setting.floatGet.getAsDouble() - Math.round(setting.floatGet.getAsDouble())) < 0.05
-                        ? String.valueOf(Math.round(setting.floatGet.getAsDouble()))
-                        : String.format(java.util.Locale.ROOT, "%.2f", setting.floatGet.getAsDouble()))
-                        : String.valueOf(setting.intGet.get());
-                context.drawText(textRenderer, Text.literal(val),
-                        x + RIGHT_W - 28 - textRenderer.getWidth(val), y, MUTED, false);
-                int barX = tx;
-                int barW = RIGHT_W - 28 - indent;
-                float t;
-                if (setting.kind == Module.Setting.Kind.FLOAT) {
-                    t = (float) ((setting.floatGet.getAsDouble() - setting.fMin) / Math.max(0.0001, setting.fMax - setting.fMin));
-                } else {
-                    t = (setting.intGet.get() - setting.min) / (float) Math.max(1, setting.max - setting.min);
-                }
-                UiDraw.slider(context, barX, y + 14, barW, t);
-                y += 32;
-            } else if (setting.kind == Module.Setting.Kind.CHOICE) {
-                context.drawText(textRenderer, Text.literal(setting.name), tx, y + 4, TEXT, false);
-                String cur = setting.choiceGet.get() == null ? "" : setting.choiceGet.get();
-                int cw = Math.max(78, textRenderer.getWidth(cur) + 16);
-                UiDraw.pill(context, x + RIGHT_W - 14 - cw, y - 3, cw, 20, false);
-                context.drawText(textRenderer, Text.literal(cur),
-                        x + RIGHT_W - 14 - cw + (cw - textRenderer.getWidth(cur)) / 2, y + 3, TEXT, false);
-                y += 26;
-            } else if (setting.kind == Module.Setting.Kind.TEXT) {
-                context.drawText(textRenderer, Text.literal(setting.name), tx, y, MUTED, false);
-                boolean focused = setting == focusedTextSetting;
-                UiDraw.inset(context, tx, y + 12, RIGHT_W - 28 - indent, 18, focused ? 0x55000000 : CARD);
-                String shown = focused ? textDraft + "|" : setting.choiceGet.get();
-                if (shown == null || shown.isBlank()) {
-                    shown = "Empty";
-                }
-                context.drawText(textRenderer, Text.literal(shown), tx + 6, y + 17, focused ? TEXT : MUTED, false);
-                y += 34;
-            } else if (setting.kind == Module.Setting.Kind.KEY) {
-                context.drawText(textRenderer, Text.literal(setting.name), tx, y + 4, TEXT, false);
-                String kl = keyCapture == setting ? "Press a key..." : keyLabel(setting.intGet.get());
-                int kw2 = Math.max(52, Math.min(RIGHT_W - 28 - textRenderer.getWidth(setting.name) - 6, textRenderer.getWidth(kl) + 16));
-                int kx2 = x + RIGHT_W - 14 - kw2;
-                UiDraw.pill(context, kx2, y - 3, kw2, 20, keyCapture == setting);
-                String shown2 = fit(kl, kw2 - 8);
-                context.drawText(textRenderer, Text.literal(shown2), kx2 + (kw2 - textRenderer.getWidth(shown2)) / 2, y + 3, TEXT, false);
-                y += 26;
-            } else if (setting.kind == Module.Setting.Kind.COLOR) {
-                context.drawText(textRenderer, Text.literal(setting.name), tx, y + 4, TEXT, false);
-                int rgb = setting.intGet.get() & 0xFFFFFF;
-                String hex = colorFocus == setting ? colorDraft : String.format("#%06X", rgb);
-                if (tx - x + textRenderer.getWidth(setting.name) + textRenderer.getWidth(hex) + 52 < RIGHT_W) {
-                    context.drawText(textRenderer, Text.literal(hex),
-                            x + RIGHT_W - 44 - textRenderer.getWidth(hex), y + 4, colorFocus == setting ? TEXT : MUTED, false);
-                }
-                UiDraw.raised(context, x + RIGHT_W - 36, y, 18, 12, 0xFF000000 | rgb);
-                y += 22;
-                if (colorOpen == setting) {
-                    int barX = tx;
-                    int barW = RIGHT_W - 28 - indent;
-                    for (int i = 0; i < barW; i++) {
-                        int hc = java.awt.Color.HSBtoRGB(i / (float) barW, 0.85f, 1f) & 0xFFFFFF;
-                        context.fill(barX + i, y, barX + i + 1, y + 10, 0xFF000000 | hc);
-                    }
-                    UiDraw.roundBorder(context, barX - 1, y - 1, barW + 2, 12, 3, 0x40FFFFFF);
-                    int sw2 = Math.min(16, (barW - 4) / PRESETS.length - 3);
-                    for (int i = 0; i < PRESETS.length; i++) {
-                        int px2 = barX + i * (sw2 + 3);
-                        UiDraw.roundRect(context, px2, y + 15, sw2, sw2, 3, 0xFF000000 | PRESETS[i]);
-                        if ((rgb & 0xFFFFFF) == PRESETS[i]) {
-                            UiDraw.roundBorder(context, px2 - 1, y + 14, sw2 + 2, sw2 + 2, 3, UiDraw.accent());
-                        }
-                    }
-                    y += 20 + sw2 + 6;
-                }
-            } else if (setting.kind == Module.Setting.Kind.ACTION) {
-                if (setting.group) {
-                    context.drawText(textRenderer, Text.literal(groupExpanded(setting) ? "v" : ">"), tx, y + 4, MUTED, false);
-                }
-                context.drawText(textRenderer, Text.literal(setting.name), tx + (setting.group ? 10 : 0), y + 4, TEXT, false);
-                String lab = setting.actionLabel == null ? "Open" : setting.actionLabel;
-                int aw = Math.max(52, textRenderer.getWidth(lab) + 16);
-                boolean ah = inside(mx, my, x + RIGHT_W - 14 - aw, y - 3, aw, 20);
-                UiDraw.pill(context, x + RIGHT_W - 14 - aw, y - 3, aw, 20, ah);
-                context.drawText(textRenderer, Text.literal(lab),
-                        x + RIGHT_W - 14 - aw + (aw - textRenderer.getWidth(lab)) / 2, y + 3, TEXT, false);
-                y += 26;
-            } else {
-                if (setting.group) {
-                    context.drawText(textRenderer, Text.literal(groupExpanded(setting) ? "v" : ">"), tx, y + 4, MUTED, false);
-                }
-                context.drawText(textRenderer, Text.literal(setting.name), tx + (setting.group ? 10 : 0), y + 4, TEXT, false);
-                drawSwitch(context, x + RIGHT_W - 48, y + 2, setting.boolGet.getAsBoolean());
-                y += 22;
-            }
-        }
-        } finally {
-            context.disableScissor();
-        }
-        settingsContentH = y - contentStart + 12;
-        UiDraw.scrollbar(context, (paneX + RIGHT_W) - 16, viewTop, viewBottom - viewTop, settingsScroll, settingsContentH, viewBottom - viewTop);
-    }
-    private int pillW(String label) {
-        return Math.max(40, Math.min(78, RIGHT_W - 28 - textRenderer.getWidth(label) - 6));
-    }
-    private int settingsStartY() {
-        int lines = selected == null ? 1 : descLines(selected.description, RIGHT_W - 28);
-        return paneY + 30 + lines * 10 + 14;
-    }
-    private int settingsViewBottom() {
-        return paneBottom - 12;
-    }
-
-    private int youLeft() {
-        return ox + 8;
-    }
-
-    private int youMid() {
-        return listX();
-    }
-
-    private int youRight() {
-        return ox + pw - RIGHT_W;
-    }
-
-    private String ownSkinKey() {
-        SavedAccount acc = AccountManager.account;
-        if (acc != null && acc.uuid != null) {
-            return acc.uuid.toString().replace("-", "").toLowerCase();
-        }
-        return AccountManager.currentName().toLowerCase();
-    }
-    private String wardrobeSkinKey() {
-        if (!playerLookup.isBlank()) {
-            return playerLookup.trim().toLowerCase();
-        }
-        return ownSkinKey();
-    }
-    /** The friend's live PlayerEntity if they're currently in this world/server, else null. */
-    private static net.minecraft.entity.player.PlayerEntity onlinePlayerEntity(String name) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.world == null || name == null || name.isBlank()) {
-            return null;
-        }
-        for (var p : mc.world.getPlayers()) {
-            try {
-                if (name.equalsIgnoreCase(p.getName().getString())) {
-                    return p;
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        return null;
-    }
-    private void drawFriends(DrawContext context, int mx, int my) {
-        int y0 = oy + TOP;
-        int y1 = oy + ph;
-        int left = youLeft();
-        int mid = youMid();
-        int right = youRight();
-        int leftW = mid - left - 8;
-        int midW = right - mid - 8;
-
-        UiDraw.innerCard(context, left, y0 + 6, leftW, ph - TOP - 14);
-        UiDraw.innerCard(context, mid, y0 + 6, midW, ph - TOP - 14);
-        UiDraw.innerCard(context, right + 2, y0 + 6, RIGHT_W - 10, ph - TOP - 14);
-
-        int lx = left + 10;
-        int lw = leftW - 20;
-        UiDraw.field(context, lx, y0 + 16, lw, 22, friendFocus);
-        String draft = friendDraft.isEmpty() && !friendFocus ? "Add a friend…" : friendDraft + (friendFocus ? "|" : "");
-        context.drawText(textRenderer, Text.literal(fit(draft, lw - 16)), lx + 8, y0 + 22,
-                friendDraft.isEmpty() && !friendFocus ? MUTED : TEXT, false);
-
-        UiDraw.pill(context, lx, y0 + 44, lw, 20, true);
-        String count = "Friends  " + FriendStore.size();
-        context.drawText(textRenderer, Text.literal(count),
-                lx + (lw - textRenderer.getWidth(count)) / 2, y0 + 50, TEXT, false);
-
-        int listTop = y0 + 72;
-        context.enableScissor(left + 6, listTop, left + leftW - 6, y1 - 16);
-        try {
-            int y = listTop - friendScroll;
-            if (FriendStore.size() == 0) {
-                context.drawText(textRenderer, Text.literal("No friends yet."), lx, listTop + 8, MUTED, false);
-            }
-            for (int i = 0; i < FriendStore.size(); i++) {
-                if (y + ROW_H < listTop) {
-                    y += ROW_H;
-                    continue;
-                }
-                if (y > y1 - 16) {
-                    break;
-                }
-                String n = FriendStore.get(i);
-                boolean on = FriendStore.online(n);
-                boolean sel = friendSel == i;
-                SkinPreview.requestLookup(n);
-                if (sel) {
-                    UiDraw.roundRect(context, lx - 2, y, lw + 4, ROW_H - 4, 10, UiDraw.withAlpha(UiDraw.accent(), 0x44));
-                    UiDraw.roundRect(context, lx - 2, y + 6, 3, ROW_H - 16, 1, UiDraw.accent());
-                } else if (inside(mx, my, lx - 2, y, lw + 4, ROW_H - 4)) {
-                    UiDraw.roundRect(context, lx - 2, y, lw + 4, ROW_H - 4, 10, UiDraw.HOVER);
-                }
-                if (SkinPreview.ready(n.toLowerCase())) {
-                    SkinPreview.drawHead(context, n.toLowerCase(), lx + 4, y + 6, 16);
-                } else {
-                    UiDraw.roundRect(context, lx + 6, y + 8, 12, 12, 6, on ? 0xFF22C55E : 0xFFC4C9D4);
-                }
-                context.drawText(textRenderer, Text.literal(fit(n, lw - 70)), lx + 24, y + 6, TEXT, false);
-                context.drawText(textRenderer, Text.literal(on ? "online" : "offline"), lx + 24, y + 16, MUTED, false);
-                y += ROW_H;
-            }
-        } finally {
-            context.disableScissor();
-        }
-
-        int mx0 = mid + 12;
-        context.drawText(textRenderer, Text.literal("You"), mx0, y0 + 16, MUTED, false);
-        String own = FriendStore.ownName();
-        SkinPreview.requestOwn();
-        String ownKey = ownSkinKey();
-        if (SkinPreview.ready(ownKey)) {
-            SkinPreview.drawHead(context, ownKey, mx0 + 4, y0 + 34, 28);
-        } else {
-            UiDraw.roundRect(context, mx0 + 4, y0 + 34, 28, 28, 8, 0xFFC8A0E8);
-        }
-        context.drawText(textRenderer, Text.literal(fit(own, midW - 60)), mx0 + 46, y0 + 42, TEXT, false);
-        context.drawText(textRenderer, Text.literal("Your list"), mx0 + 46, y0 + 54, MUTED, false);
-
-        context.drawText(textRenderer, Text.literal("Pick a friend on the left."), mx0, y0 + 88, MUTED, false);
-        context.drawText(textRenderer, Text.literal("Enter adds. Delete removes."), mx0, y0 + 102, MUTED, false);
-
-        int rx = right + 14;
-        if (friendSel >= 0 && friendSel < FriendStore.size()) {
-            String picked = FriendStore.get(friendSel);
-            SkinPreview.requestLookup(picked);
-            context.drawText(textRenderer, Text.literal(fit(picked, RIGHT_W - 36)), rx, y0 + 16, TEXT, false);
-            context.drawText(textRenderer, Text.literal(FriendStore.online(picked) ? "Online now" : "Offline"), rx, y0 + 30, MUTED, false);
-            var liveFriend = onlinePlayerEntity(picked);
-            if (liveFriend != null) {
-                // Online: render the real live entity in 3D (auto-spinning) instead of the
-                // network-fetched flat skin, since we already have their model loaded anyway.
-                CosmeticPreview.spin(context, rx + 40, y0 + 132, 30, liveFriend);
-            } else if (SkinPreview.ready(picked.toLowerCase())) {
-                SkinPreview.drawBody(context, picked.toLowerCase(), rx + 20, y0 + 50, 3);
-            } else {
-                UiDraw.roundRect(context, rx + 28, y0 + 54, 36, 90, 8, UiDraw.LIFT);
-            }
-            boolean remH = inside(mx, my, rx, y1 - 38, RIGHT_W - 28, 22);
-            UiDraw.pill(context, rx, y1 - 38, RIGHT_W - 28, 22, remH);
-            context.drawText(textRenderer, Text.literal("Remove"),
-                    rx + (RIGHT_W - 28 - textRenderer.getWidth("Remove")) / 2, y1 - 32, remH ? TEXT : MUTED, false);
-        } else {
-            context.drawText(textRenderer, Text.literal("Nobody picked"), rx, y0 + 16, TEXT, false);
-            wrap(context, "Select a friend to preview their skin and remove them.", rx, y0 + 34, RIGHT_W - 32, MUTED);
-        }
-    }
-
-    // ---- You tab -------------------------------------------------------------------------
-
-    private int youTabX(int i) {
-        return ox + 16 + i * 80;
-    }
-
-    private void drawYou(DrawContext context, int mx, int my) {
-        int y = oy + TOP + 8;
-        for (int i = 0; i < YOU_TABS.length; i++) {
-            int x = youTabX(i);
-            boolean on = youTab == i;
-            boolean h = inside(mx, my, x, y, 74, 20);
-            UiDraw.pill(context, x, y, 74, 20, on || h);
-            int tw = textRenderer.getWidth(YOU_TABS[i]);
-            context.drawText(textRenderer, Text.literal(YOU_TABS[i]), x + (74 - tw) / 2, y + 6, on ? TEXT : MUTED, false);
-        }
-        String streak = Shards.streakLabel();
-        if (!streak.isEmpty()) {
-            context.drawText(textRenderer, Text.literal(streak), ox + pw - 16 - textRenderer.getWidth(streak), y + 6, MUTED, false);
-        }
-        int top = y + 22;
-        if (youTab == 0) {
-            wardrobe.render(context, mx, my, ox, top, pw, oy + ph - top);
-        } else {
-            shop.render(context, mx, my, ox + 12, top + 4, pw - 24, oy + ph - top - 16, youTab);
-        }
-    }
-
-    // ---- icons ---------------------------------------------------------------------------
-
-    /**
-     * One deliberate glyph per module: a handful of the most-used modules get a bespoke icon by
-     * name, everything else falls back to a fixed glyph for its category. Previously this picked
-     * one of six meaningless blob shapes from module.name.hashCode(), which read as random noise
-     * rather than actual icons.
-     */
-    private void drawModIcon(DrawContext context, Module module, int x, int y) {
-        int col = catColor(module.category);
-        String icon = switch (module.name) {
-            case "FPS" -> "bolt";
-            case "Ping" -> "signal";
-            case "Keystrokes" -> "key";
-            case "Potion HUD" -> "flask";
-            case "Crosshair", "Crosshair Addons" -> "target";
-            case "Nametags" -> "tag";
-            case "Zoom" -> "search";
-            default -> null;
-        };
-        if ("Watermark".equals(module.name)) {
-            UiDraw.aeroMark(context, x, y, 10, col);
-        } else if (icon != null) {
-            LineIcons.draw(context, icon, x, y, 10, col);
-        } else {
-            iconForCategory(context, module.category, x, y, col);
-        }
-    }
-    private static void iconForCategory(DrawContext ctx, Category category, int x, int y, int col) {
-        LineIcons.draw(ctx, switch (category) {
+    private static String categoryIcon(Category category) {
+        return switch (category) {
             case PVP -> "pvp";
             case HUD -> "hud";
             case RENDER -> "visuals";
@@ -1673,232 +653,398 @@ public class ClickGuiScreenLegacy extends Screen {
             case MISC -> "misc";
             case PERFORMANCE -> "performance";
             case PREVIEW -> "preview";
-        }, x, y, 10, col);
+        };
     }
-    private void wrap(DrawContext context, String text, int x, int y, int max, int color) {
-        wrap(context, text, x, y, max, color, Integer.MAX_VALUE);
-    }
-    private void wrap(DrawContext context, String text, int x, int y, int max, int color, int maxLines) {
-        int lines = 0;
-        String[] words = text.split(" ");
-        StringBuilder line = new StringBuilder();
-        for (String word : words) {
-            String next = line.isEmpty() ? word : line + " " + word;
-            if (textRenderer.getWidth(next) > max && !line.isEmpty()) {
-                if (++lines > maxLines) {
-                    return;
-                }
-                context.drawText(textRenderer, Text.literal(line.toString()), x, y, color, false);
-                y += 10;
-                line = new StringBuilder(word);
+
+    private void drawFooter(DrawContext c, int mx, int my) {
+        int y = footY();
+        c.fill(paneX(), y - 5, paneX() + paneW(), y - 4, 0x1AFFFFFF);
+        c.drawText(textRenderer, "Changes apply instantly", paneX() + 2, y + 6, MUTED, false);
+        for (int i = 0; i < FOOT.length; i++) {
+            int[] r = footButton(i);
+            boolean hover = inside(mx, my, r[0], y, r[1], 19);
+            if (i == 2) {
+                int a = hover ? 0xFF : 0xD0;
+                UiDraw.roundGradient(c, r[0], y, r[1], 19, 6, UiDraw.withAlpha(UiDraw.accent(), a), UiDraw.withAlpha(UiDraw.accent2(), a), false);
             } else {
-                line = new StringBuilder(next);
+                UiDraw.row(c, r[0], y, r[1], 19, hover, 0f);
             }
+            c.drawText(textRenderer, FOOT[i], r[0] + (r[1] - textRenderer.getWidth(FOOT[i])) / 2, y + 6, i == 2 ? 0xFFFFFFFF : UiDraw.SOFT, i == 2);
         }
-        if (!line.isEmpty() && lines < maxLines) {
-            context.drawText(textRenderer, Text.literal(line.toString()), x, y, color, false);
-        }
-    }
-    private int descLines(String text, int max) {
-        int lines = 1;
-        StringBuilder line = new StringBuilder();
-        for (String word : text.split(" ")) {
-            String next = line.isEmpty() ? word : line + " " + word;
-            if (textRenderer.getWidth(next) > max && !line.isEmpty()) {
-                lines++;
-                line = new StringBuilder(word);
-            } else {
-                line = new StringBuilder(next);
-            }
-        }
-        return Math.min(3, lines);
-    }
-    private void drawSwitch(DrawContext context, int x, int y, boolean on) {
-        UiDraw.toggle(context, x, y, on);
-    }
-    private static boolean inside(int mx, int my, int x, int y, int w, int h) {
-        return mx >= x && my >= y && mx < x + w && my < y + h;
-    }
-    private String fit(String text, int maxW) {
-        if (text == null) {
-            return "";
-        }
-        if (textRenderer.getWidth(text) <= maxW) {
-            return text;
-        }
-        String cut = text;
-        while (cut.length() > 1 && textRenderer.getWidth(cut + "…") > maxW) {
-            cut = cut.substring(0, cut.length() - 1);
-        }
-        return cut + "…";
     }
 
-    // ---- input ---------------------------------------------------------------------------
+    // ---- settings pane: drawing and clicking share one walk ------------------------------------------------
 
-    public boolean handleClick(double rawX, double rawY, int button) {
-        layoutPanel();
-        int mx = lm(rawX);
-        int my = lm(rawY);
-        if (button != 0) {
-            return false;
-        }
-        if (topTab == 0) {
-            wardrobe.searchFocus = false;
-            friendFocus = false;
-            if (!clickHome(mx, my)) {
-                searchFocus = false;
-            }
-            return true;
-        }
-        if (inside(mx, my, ox + pw - 16 - 20, oy + 11, 20, 20)) {
-            closeMenu();
-            return true;
-        }
-        int updW = textRenderer.getWidth(ModUpdater.label()) + 16;
-        if (oy >= 24 && inside(mx, my, ox + pw - updW - 6, oy - 22, updW, 18)) {
-            ModUpdater.click();
-            return true;
-        }
-        for (int i = 0; i < 3; i++) {
-            if (inside(mx, my, tabX(i), oy + 10, 70, 22)) {
-                topTab = i;
-                searchFocus = false;
-                return true;
-            }
-        }
-        int chipW = shardChipW();
-        if (inside(mx, my, ox + pw - 16 - 20 - 8 - chipW, oy + 10, chipW, 22)) {
-            topTab = 1;
-            youTab = 2;
-            Shards.refresh(true);
-            return true;
-        }
-        if (topTab == 0 && inside(mx, my, searchX(), oy + 10, 128, 22)) {
-            searchFocus = true;
-            return true;
-        }
-        searchFocus = false;
-        if (topTab == 1) {
-            friendFocus = false;
-            playerLookupFocus = false;
-            int y = oy + TOP + 8;
-            for (int i = 0; i < YOU_TABS.length; i++) {
-                if (inside(mx, my, youTabX(i), y, 74, 20)) {
-                    youTab = i;
-                    if (i > 0) {
-                        Shards.refresh(true);
-                    }
-                    return true;
-                }
-            }
-            int top = y + 22;
-            if (youTab == 0) {
-                return wardrobe.click(mx, my, ox, top, pw, oy + ph - top);
-            }
-            boolean used = shop.click(mx, my, ox + 12, top + 4, pw - 24, oy + ph - top - 16, youTab);
-            dev.aero.client.cosmetic.Cosmetics.Item buy = shop.takeBuyRequest();
-            if (buy != null) {
-                youTab = 0;
-                wardrobe.openBuy(buy);
-            }
-            return used;
-        }
-        if (topTab == 2) {
-            wardrobe.searchFocus = false;
-            SIDE_W = 150;
-            RIGHT_W = 200;
-            return clickFriends(mx, my);
-        }
-        wardrobe.searchFocus = false;
-        friendFocus = false;
-        return clickClient(mx, my);
-    }
-
-    private boolean clickFriends(int mx, int my) {
-        int y0 = oy + TOP;
-        int y1 = oy + ph;
-        int left = youLeft();
-        int mid = youMid();
-        int right = youRight();
-        int leftW = mid - left - 8;
-        int lx = left + 10;
-        int lw = leftW - 20;
-        friendFocus = inside(mx, my, lx, y0 + 16, lw, 22);
-        int listTop = y0 + 72;
-        int y = listTop - friendScroll;
-        for (int i = 0; i < FriendStore.size(); i++) {
-            if (inside(mx, my, lx - 2, y, lw + 4, ROW_H - 4) && y >= listTop && y <= y1 - 16) {
-                friendSel = i;
-                return true;
-            }
-            y += ROW_H;
-        }
-        if (friendSel >= 0 && friendSel < FriendStore.size()
-                && inside(mx, my, right + 14, y1 - 38, RIGHT_W - 28, 22)) {
-            FriendStore.remove(friendSel);
-            friendSel = Math.min(friendSel, FriendStore.size() - 1);
-            return true;
-        }
-        return true;
-    }
-
-    private boolean clickClient(int mx, int my) {
-        for (int i = 0; i < CARDS.size(); i++) {
-            int[] r = sideRow(i);
-            if (inside(mx, my, r[0], r[1], r[2], r[3])) {
-                search = "";
-                openCardAt(i);
-                return true;
-            }
-        }
-        int x = bodyX();
+    private void drawPane(DrawContext c, int mouseX, int mouseY) {
+        int x = paneX();
         int y = contentY();
-        if (searching() && inside(mx, my, x + 10, y + 9, 22, 22)) {
-            search = "";
-            rebuild();
-            return true;
+        int w = paneW();
+        int h = paneH();
+        UiDraw.roundRect(c, x, y, w, h, 6, 0x24000000);
+        if (selected == null) {
+            c.drawText(textRenderer, "Pick a module on the left.", x + 8, y + 10, MUTED, false);
+            return;
         }
-        if (selected != null && inside(mx, my, paneX + RIGHT_W - 42, paneY + 10, 28, 16)) {
-            selected.toggle();
-            AeroClient.CONFIG.save();
-            return true;
+        paneScroll = Math.max(0, Math.min(paneScroll, paneContentH - h));
+        paneShown += (paneScroll - paneShown) * easeK;
+        boolean over = inside(mouseX, mouseY, x, y, w, h);
+        mx = over ? mouseX : -1;
+        my = over ? mouseY : -1;
+        g = c;
+        c.enableScissor(x, y, x + w, y + h);
+        try {
+            walkPane();
+        } finally {
+            c.disableScissor();
+            g = null;
         }
-        if (selected != null && inside(mx, my, paneX + RIGHT_W - 42 - 46, paneY + 9, 40, 16)) {
-            resetModule(selected);
-            AeroClient.CONFIG.save();
+        UiDraw.scrollbar(c, x + w - 5, y, h, Math.round(paneShown), paneContentH, h);
+    }
+
+    private boolean hit(int x, int y, int w, int h) {
+        if (g == null && !handled && inside(cx, cy, x, y, w, h)) {
+            handled = true;
             return true;
-        }
-        if (selected != null && clickSelectedSettings(mx, my)) {
-            AeroClient.CONFIG.save();
-            return true;
-        }
-        int lx = listX0;
-        int rowY = listY0 - scroll;
-        int w = listW0;
-        Category last = null;
-        for (Module module : visible) {
-            if (searching() && module.category != last) {
-                last = module.category;
-                rowY += 20;
-            }
-            if (inside(mx, my, lx, rowY, w, ROW_H - 2) && my >= listY0 && my <= listY0 + listH0) {
-                if (selected != module) {
-                    focusedTextSetting = null;
-                    accentFocus = false;
-                    capturingKeybind = null;
-                    settingsScroll = 0;
-                }
-                selected = module;
-                if (mx >= lx + w - 48) {
-                    module.toggle();
-                    AeroClient.CONFIG.save();
-                    Notifications.toggled(module);
-                }
-                return true;
-            }
-            rowY += ROW_H;
         }
         return false;
+    }
+
+    private static final int BAR_H = 20;
+    private static final int BAR = 23;
+
+    private void bar(int x, int y, int w, String label, int maxLabel) {
+        if (g != null) {
+            UiDraw.roundRect(g, x, y, w, BAR_H, 4, inside(mx, my, x, y, w, BAR_H) ? 0x26FFFFFF : 0x18FFFFFF);
+            g.drawText(textRenderer, fit(label, maxLabel), x + 7, y + 6, TEXT, false);
+        }
+    }
+
+    private void barToggle(int x, int y, int w, String key, boolean on) {
+        if (g != null) {
+            UiDraw.toggle(g, x + w - 34, y + 2, ease(key, on ? 1f : 0f));
+        }
+    }
+
+    /** Button at the right end of a bar, bw wide. */
+    private boolean barButton(int x, int y, int w, int bw, String label, boolean on) {
+        int bx = x + w - bw - 4;
+        if (g != null) {
+            UiDraw.row(g, bx, y + 2, bw, 16, inside(mx, my, bx, y + 2, bw, 16), on ? 1f : 0f);
+            String t = fit(label, bw - 6);
+            g.drawText(textRenderer, t, bx + (bw - textRenderer.getWidth(t)) / 2, y + 6, TEXT, false);
+        }
+        return hit(bx, y, bw, BAR_H);
+    }
+
+    private void walkPane() {
+        Module m = selected;
+        int x = paneX() + 6;
+        int w = paneW() - 18;
+        int top = contentY() + 6 - Math.round(paneShown);
+        int y = top;
+
+        bar(x, y, w, m.name, w - 50);
+        if (!settingsOnly(m)) {
+            barToggle(x, y, w, "pane/" + m.name, m.enabled());
+            if (hit(x, y, w, BAR_H)) {
+                m.toggle();
+                Notifications.toggled(m);
+            }
+        }
+        y += BAR;
+        for (var part : textRenderer.wrapLines(Text.literal(m.description), w - 14)) {
+            if (g != null) {
+                g.drawText(textRenderer, part, x + 7, y + 2, MUTED, false);
+            }
+            y += 10;
+        }
+        y += 6;
+
+        boolean emotes = "Emotes".equals(m.name);
+        bar(x, y, w, emotes ? "Hold key" : "Toggle key", w - 90);
+        if (barButton(x, y, w, 76, capturingKeybind == m ? "Press a key" : "Key: " + keyLabel(m.style().toggleKey), capturingKeybind == m)) {
+            capturingKeybind = m;
+        }
+        y += BAR;
+        if (emotes) {
+            bar(x, y, w, "Edit pose", w - 90);
+            if (barButton(x, y, w, 52, "Open", false)) {
+                debugTab(WARDROBE, 7);
+            }
+            y += BAR;
+        }
+
+        List<String> tabs = tabsFor(m);
+        if (!tabs.isEmpty()) {
+            String active = currentTab(m);
+            int tw = (w - 4 * (tabs.size() - 1)) / tabs.size();
+            for (int i = 0; i < tabs.size(); i++) {
+                int tx = x + i * (tw + 4);
+                String tab = tabs.get(i);
+                boolean on = tab.equals(active);
+                if (g != null) {
+                    UiDraw.row(g, tx, y + 2, tw, 18, inside(mx, my, tx, y + 2, tw, 18), on ? 1f : 0f);
+                    g.drawText(textRenderer, tab, tx + (tw - textRenderer.getWidth(tab)) / 2, y + 7, on ? TEXT : MUTED, false);
+                }
+                if (hit(tx, y + 2, tw, 18)) {
+                    settingsTab.put(m.name, tab);
+                }
+            }
+            y += BAR + 2;
+        }
+
+        for (Module.Setting st : m.settings) {
+            if (handled) {
+                return; // the click may have changed which settings are visible
+            }
+            if (settingVisible(st)) {
+                int indent = st.nestUnder == null ? 0 : 12;
+                y = walkSetting(m, st, x + indent, y, w - indent);
+            }
+        }
+        paneContentH = y - top + 10;
+    }
+
+    private int walkSetting(Module m, Module.Setting st, int x, int y, int w) {
+        boolean folds = st.group && hasChildren(m, st);
+        String name = folds ? (groupExpanded(st) ? "- " : "+ ") + st.name : st.name;
+        if (st.numeric) {
+            int sw = Math.round(w * 0.4f);
+            int sx = x + w - sw - 38;
+            bar(x, y, w, name, sx - x - 14);
+            if (g != null) {
+                String val = numberLabel(st);
+                g.drawText(textRenderer, val, x + w - 7 - textRenderer.getWidth(val), y + 6, UiDraw.SOFT, false);
+                UiDraw.slider(g, sx, y + 7, sw, sliderPos(st));
+            }
+            if (hit(sx - 4, y, sw + 8, BAR_H)) {
+                sliderDrag = st;
+                dragX = sx;
+                dragW = sw;
+                applySlider(st, cx);
+            }
+            return y + BAR;
+        }
+        switch (st.kind) {
+            case CHOICE -> {
+                String cur = st.choiceGet.get() == null ? "" : st.choiceGet.get();
+                int bw = Math.min(w / 2, Math.max(104, textRenderer.getWidth(cur) + 44));
+                int bx = x + w - bw - 4;
+                bar(x, y, w, name, w - bw - 18);
+                if (g != null) {
+                    UiDraw.row(g, bx, y + 2, 16, 16, inside(mx, my, bx, y, 16, BAR_H), 0f);
+                    UiDraw.row(g, bx + bw - 16, y + 2, 16, 16, inside(mx, my, bx + bw - 16, y, 16, BAR_H), 0f);
+                    g.drawText(textRenderer, "‹", bx + 6, y + 6, TEXT, false);
+                    g.drawText(textRenderer, "›", bx + bw - 10, y + 6, TEXT, false);
+                    String t = fit(cur, bw - 38);
+                    g.drawText(textRenderer, t, bx + (bw - textRenderer.getWidth(t)) / 2, y + 6, TEXT, false);
+                }
+                boolean back = hit(bx, y, 16, BAR_H);
+                if (back || hit(x, y, w, BAR_H)) {
+                    st.cycle(back ? -1 : 1);
+                    // Picking the "Drawn" crosshair opens the pixel editor right away, the separate "Draw own" row is easy to miss.
+                    if ("Crosshair".equals(m.name) && "Style".equals(st.name) && "Drawn".equalsIgnoreCase(st.choiceGet.get())) {
+                        client.setScreen(new DrawCrosshairScreen(this));
+                    }
+                }
+            }
+            case TEXT -> {
+                int fw = Math.max(130, Math.min(220, w - textRenderer.getWidth(name) - 24));
+                int fx = x + w - fw - 3;
+                bar(x, y, w, name, w - fw - 16);
+                if (g != null) {
+                    boolean focused = st == focusedText;
+                    UiDraw.field(g, fx, y + 2, fw, 16, focused);
+                    String cur = st.choiceGet.get();
+                    String shown = focused ? fitLeft(textDraft + "|", fw - 10) : fit(cur == null || cur.isBlank() ? "Empty" : cur, fw - 10);
+                    g.drawText(textRenderer, shown, fx + 5, y + 6, focused ? TEXT : MUTED, false);
+                }
+                if (hit(x, y, w, BAR_H)) {
+                    focusedText = st;
+                    textDraft = st.choiceGet.get() == null ? "" : st.choiceGet.get();
+                }
+            }
+            case KEY -> {
+                bar(x, y, w, name, w - 90);
+                if (barButton(x, y, w, 76, keyCapture == st ? "Press a key" : "Key: " + keyLabel(st.intGet.get()), keyCapture == st)) {
+                    keyCapture = st;
+                }
+            }
+            case COLOR -> {
+                int rgb = st.intGet.get() & 0xFFFFFF;
+                bar(x, y, w, name, w - 90);
+                if (g != null) {
+                    String hex = String.format("#%06X", rgb);
+                    g.drawText(textRenderer, hex, x + w - 30 - textRenderer.getWidth(hex), y + 6, MUTED, false);
+                    UiDraw.roundRect(g, x + w - 24, y + 4, 18, 12, 4, 0xFF000000 | rgb);
+                    UiDraw.roundBorder(g, x + w - 24, y + 4, 18, 12, 4, 0x50FFFFFF);
+                }
+                if (hit(x, y, w, BAR_H)) {
+                    colorOpen = colorOpen == st ? null : st;
+                }
+                if (colorOpen == st) {
+                    walkColor(st, x + 7, y + BAR, w - 14, rgb);
+                    y += 34;
+                }
+            }
+            case ACTION -> {
+                String lab = st.actionLabel == null ? "Open" : st.actionLabel;
+                int bw = Math.max(52, textRenderer.getWidth(lab) + 16);
+                bar(x, y, w, name, w - bw - 18);
+                if (barButton(x, y, w, bw, lab, false) && st.action != null) {
+                    st.action.run();
+                }
+                if (folds && hit(x, y, w, BAR_H)) {
+                    toggleGroup(st);
+                }
+            }
+            default -> {
+                boolean on = st.boolGet.getAsBoolean();
+                bar(x, y, w, name, w - 50);
+                barToggle(x, y, w, "set/" + m.name + "/" + st.name, on);
+                if (folds && hit(x, y, 18, BAR_H)) {
+                    toggleGroup(st);
+                }
+                if (hit(x, y, w, BAR_H)) {
+                    st.boolSet.accept(!on);
+                }
+            }
+        }
+        return y + BAR;
+    }
+
+    /** Hue bar and preset colors under an opened color setting. */
+    private void walkColor(Module.Setting st, int x, int y, int w, int rgb) {
+        if (g != null) {
+            FillBatch b = new FillBatch(g);
+            for (int i = 0; i < w; i += 2) {
+                b.fill(x + i, y, Math.min(x + i + 2, x + w), y + 10, 0xFF000000 | java.awt.Color.HSBtoRGB(i / (float) w, 0.85f, 1f));
+            }
+            b.flush();
+        }
+        if (hit(x, y - 1, w, 12)) {
+            hueDrag = st;
+            dragX = x;
+            dragW = w;
+            applyHue(st, cx);
+        }
+        for (int i = 0; i < PRESETS.length; i++) {
+            int px = x + i * 18;
+            if (g != null) {
+                UiDraw.roundRect(g, px, y + 15, 14, 14, 4, 0xFF000000 | PRESETS[i]);
+                if (rgb == PRESETS[i]) {
+                    UiDraw.roundBorder(g, px - 1, y + 14, 16, 16, 5, 0xFFFFFFFF);
+                }
+            }
+            if (hit(px, y + 15, 14, 14)) {
+                st.intSet.set(0xFF000000 | PRESETS[i]);
+            }
+        }
+    }
+
+    private static boolean hasChildren(Module m, Module.Setting parent) {
+        for (Module.Setting st : m.settings) {
+            if (parent.name.equals(st.nestUnder)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean groupExpanded(Module.Setting st) {
+        Boolean stored = groupState.get(selected.name + "/" + st.name);
+        return stored != null ? stored : st.kind == Module.Setting.Kind.BOOL && st.boolGet.getAsBoolean();
+    }
+
+    private void toggleGroup(Module.Setting st) {
+        groupState.put(selected.name + "/" + st.name, !groupExpanded(st));
+    }
+
+    private boolean settingVisible(Module.Setting st) {
+        if (st.tab != null && !st.tab.equals(currentTab(selected))) {
+            return false;
+        }
+        if (st.nestUnder == null || st.nestUnder.isBlank()) {
+            return true;
+        }
+        for (Module.Setting p : selected.settings) {
+            if (!st.nestUnder.equals(p.name)) {
+                continue;
+            }
+            if (p.kind != Module.Setting.Kind.BOOL) {
+                return groupExpanded(p);
+            }
+            boolean on = p.boolGet.getAsBoolean();
+            // Options under a switch only show while it's on; the +/- can still fold them away.
+            return st.showWhenOff ? !on : on && (!p.group || groupExpanded(p));
+        }
+        return false;
+    }
+
+    /** Distinct tab names for a module, in the order they first appear among its settings. */
+    private static List<String> tabsFor(Module m) {
+        List<String> tabs = new ArrayList<>();
+        for (Module.Setting st : m.settings) {
+            if (st.tab != null && !tabs.contains(st.tab)) {
+                tabs.add(st.tab);
+            }
+        }
+        return tabs;
+    }
+
+    private String currentTab(Module m) {
+        List<String> tabs = tabsFor(m);
+        String saved = settingsTab.get(m.name);
+        return tabs.isEmpty() ? null : tabs.contains(saved) ? saved : tabs.get(0);
+    }
+
+    private static String keyLabel(int key) {
+        if (key < 0) {
+            return "None";
+        }
+        if (key >= GLFW.GLFW_KEY_F1 && key <= GLFW.GLFW_KEY_F12) {
+            return "F" + (key - GLFW.GLFW_KEY_F1 + 1);
+        }
+        String n = GLFW.glfwGetKeyName(key, 0);
+        return n != null ? n.toUpperCase(Locale.ROOT) : "#" + key;
+    }
+
+    private static String numberLabel(Module.Setting st) {
+        if (st.kind == Module.Setting.Kind.INT) {
+            return String.valueOf(st.intGet.get());
+        }
+        double v = st.floatGet.getAsDouble();
+        return Math.abs(v - Math.round(v)) < 0.005 ? String.valueOf(Math.round(v)) : String.format(Locale.ROOT, "%.2f", v);
+    }
+
+    private static float sliderPos(Module.Setting st) {
+        double v = st.kind == Module.Setting.Kind.INT ? st.intGet.get() : st.floatGet.getAsDouble();
+        return (float) ((v - st.fMin) / Math.max(0.0001, st.fMax - st.fMin));
+    }
+
+    private float dragPos(int x) {
+        return Math.max(0f, Math.min(1f, (x - dragX) / (float) Math.max(1, dragW)));
+    }
+
+    private void applySlider(Module.Setting st, int x) {
+        double v = st.fMin + dragPos(x) * (st.fMax - st.fMin);
+        if (st.kind == Module.Setting.Kind.INT) {
+            st.intSet.set((int) Math.round(v));
+        } else {
+            st.floatSet.accept(v);
+        }
+    }
+
+    private void applyHue(Module.Setting st, int x) {
+        st.intSet.set(0xFF000000 | java.awt.Color.HSBtoRGB(dragPos(x), 0.85f, 1f));
+    }
+
+    private void commitText() {
+        if (focusedText != null) {
+            focusedText.choiceSet.accept(textDraft);
+            focusedText = null;
+            AeroClient.CONFIG.save();
+        }
     }
 
     /**
@@ -1906,7 +1052,7 @@ public class ClickGuiScreenLegacy extends Screen {
      * default" to reach back to, this resets to a sensible neutral state (off / minimum / first
      * choice / empty) rather than literally replaying the shipped default value.
      */
-    private void resetModule(Module module) {
+    private static void resetModule(Module module) {
         module.setEnabled(false);
         for (Module.Setting setting : module.settings) {
             switch (setting.kind) {
@@ -1919,167 +1065,309 @@ public class ClickGuiScreenLegacy extends Screen {
                     }
                 }
                 case TEXT -> setting.choiceSet.accept("");
-                case COLOR, ACTION -> {
+                default -> {
                 }
             }
         }
-        Module.ModuleStyle style = module.style();
-        style.toggleKey = -1;
-        style.panelStyle = "Glass";
-        style.shadow = true;
-        style.accent = 0xFF4F8EFF;
+        module.style().toggleKey = -1;
     }
-    private void applySliderDrag(Module.Setting setting, int barX, int barW, int mx) {
-        float t = Math.max(0f, Math.min(1f, (mx - barX) / (float) barW));
-        if (setting.kind == Module.Setting.Kind.FLOAT) {
-            double value = setting.fMin + t * (setting.fMax - setting.fMin);
-            setting.floatSet.accept(value);
+
+    // ---- friends -----------------------------------------------------------------------------------------
+
+    private static final int FRIENDS_W = 170;
+    private static final int FRIEND_W = 180;
+
+    private int friendX() {
+        return contentX() + contentW() - FRIEND_W;
+    }
+
+    private static String ownSkinKey() {
+        SavedAccount acc = AccountManager.account;
+        if (acc != null && acc.uuid != null) {
+            return acc.uuid.toString().replace("-", "").toLowerCase();
+        }
+        return AccountManager.currentName().toLowerCase();
+    }
+
+    /** The friend's live PlayerEntity if they're currently in this world/server, else null. */
+    private static net.minecraft.entity.player.PlayerEntity onlinePlayerEntity(String name) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.world == null || name == null || name.isBlank()) {
+            return null;
+        }
+        for (var p : mc.world.getPlayers()) {
+            if (name.equalsIgnoreCase(p.getName().getString())) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    private void drawFriends(DrawContext c, int mx, int my) {
+        int x = contentX();
+        int y0 = contentY();
+        int h = contentH();
+        int w = FRIENDS_W;
+        UiDraw.field(c, x, y0, w, 20, friendFocus);
+        boolean empty = friendDraft.isEmpty() && !friendFocus;
+        c.drawText(textRenderer, empty ? "Add a friend…" : fitLeft(friendDraft + (friendFocus ? "|" : ""), w - 16), x + 8, y0 + 6, empty ? MUTED : TEXT, false);
+        SettingsPanel.sectionHeader(c, textRenderer, x, y0 + 24, w, "Friends " + FriendStore.size());
+
+        int top = y0 + 44;
+        friendScroll = Math.max(0, Math.min(friendScroll, FriendStore.size() * ROW_H - (h - 44)));
+        c.enableScissor(x, top, x + w, y0 + h);
+        try {
+            if (FriendStore.size() == 0) {
+                c.drawText(textRenderer, "No friends yet.", x + 4, top + 4, MUTED, false);
+            }
+            for (int i = 0; i < FriendStore.size(); i++) {
+                int y = top + i * ROW_H - friendScroll;
+                if (y + ROW_H < top || y > y0 + h) {
+                    continue;
+                }
+                String n = FriendStore.get(i);
+                SkinPreview.requestLookup(n);
+                UiDraw.row(c, x, y, w, ROW_H - 4, my >= top && inside(mx, my, x, y, w, ROW_H - 4), friendSel == i ? 1f : 0f);
+                if (SkinPreview.ready(n.toLowerCase())) {
+                    SkinPreview.drawHead(c, n.toLowerCase(), x + 5, y + 5, 16);
+                } else {
+                    UiDraw.roundRect(c, x + 5, y + 5, 16, 16, 5, 0x33FFFFFF);
+                }
+                c.drawText(textRenderer, fit(n, w - 50), x + 28, y + 9, TEXT, false);
+                UiDraw.roundRect(c, x + w - 14, y + 10, 6, 6, 3, FriendStore.online(n) ? 0xFF22C55E : 0x40FFFFFF);
+            }
+        } finally {
+            c.disableScissor();
+        }
+
+        int midX = x + w + 12;
+        SkinPreview.requestOwn();
+        String ownKey = ownSkinKey();
+        if (SkinPreview.ready(ownKey)) {
+            SkinPreview.drawHead(c, ownKey, midX, y0, 28);
         } else {
-            int value = setting.min + Math.round(t * (setting.max - setting.min));
-            setting.intSet.set(Math.max(setting.min, Math.min(setting.max, value)));
+            UiDraw.roundRect(c, midX, y0, 28, 28, 6, 0x33FFFFFF);
+        }
+        c.drawText(textRenderer, FriendStore.ownName(), midX + 36, y0 + 5, TEXT, false);
+        c.drawText(textRenderer, "That's you", midX + 36, y0 + 17, MUTED, false);
+        c.drawText(textRenderer, "Type a name and press Enter to add.", midX, y0 + 44, MUTED, false);
+        c.drawText(textRenderer, "Delete removes the picked friend.", midX, y0 + 56, MUTED, false);
+
+        int fx = friendX();
+        UiDraw.roundRect(c, fx, y0, FRIEND_W, h, 6, 0x24000000);
+        if (friendSel < 0 || friendSel >= FriendStore.size()) {
+            c.drawText(textRenderer, "Nobody picked", fx + 12, y0 + 12, MUTED, false);
+            return;
+        }
+        String picked = FriendStore.get(friendSel);
+        c.drawText(textRenderer, fit(picked, FRIEND_W - 24), fx + 12, y0 + 12, TEXT, false);
+        c.drawText(textRenderer, FriendStore.online(picked) ? "Online now" : "Offline", fx + 12, y0 + 24, MUTED, false);
+        var live = onlinePlayerEntity(picked);
+        if (live != null) { // in this world: the real player in 3D instead of the flat skin
+            CosmeticPreview.spin(c, fx + FRIEND_W / 2, y0 + 220, 60, live);
+        } else if (SkinPreview.ready(picked.toLowerCase())) {
+            SkinPreview.drawBody(c, picked.toLowerCase(), fx + FRIEND_W / 2 - 40, y0 + 70, 5);
+        }
+        int by = y0 + h - 28;
+        UiDraw.row(c, fx + 8, by, FRIEND_W - 16, 20, inside(mx, my, fx + 8, by, FRIEND_W - 16, 20), 0f);
+        c.drawText(textRenderer, "Remove", fx + (FRIEND_W - textRenderer.getWidth("Remove")) / 2, by + 6, TEXT, false);
+    }
+
+    private void clickFriends(int mx, int my) {
+        int x = contentX();
+        int y0 = contentY();
+        friendFocus = inside(mx, my, x, y0, FRIENDS_W, 20);
+        int top = y0 + 44;
+        if (inside(mx, my, x, top, FRIENDS_W, contentH() - 44)) {
+            int i = (my - top + friendScroll) / ROW_H;
+            if (i < FriendStore.size()) {
+                friendSel = i;
+            }
+        } else if (inside(mx, my, friendX() + 8, y0 + contentH() - 28, FRIEND_W - 16, 20)) {
+            removeFriend();
         }
     }
-    private boolean clickSelectedSettings(int mx, int my) {
-        if (selected == null) {
+
+    private void removeFriend() {
+        if (friendSel >= 0 && friendSel < FriendStore.size()) {
+            FriendStore.remove(friendSel);
+            friendSel = Math.min(friendSel, FriendStore.size() - 1);
+        }
+    }
+
+    // ---- text helpers --------------------------------------------------------------------------------------
+
+    private static boolean inside(int mx, int my, int x, int y, int w, int h) {
+        return mx >= x && my >= y && mx < x + w && my < y + h;
+    }
+
+    private String fit(String text, int maxW) {
+        return textRenderer.getWidth(text) <= maxW ? text
+                : textRenderer.trimToWidth(text, Math.max(0, maxW - textRenderer.getWidth("…"))) + "…";
+    }
+
+    /** Keeps the end of a string visible (fields while typing). */
+    private String fitLeft(String text, int maxW) {
+        return textRenderer.getWidth(text) <= maxW ? text
+                : "…" + textRenderer.trimToWidth(text, Math.max(0, maxW - textRenderer.getWidth("…")), true);
+    }
+
+    /** Text without its last character. */
+    private static String chop(String t) {
+        return t.isEmpty() ? t : t.substring(0, t.offsetByCodePoints(t.length(), -1));
+    }
+
+    // ---- input ---------------------------------------------------------------------------------------------
+
+    public boolean handleClick(double rawX, double rawY, int button) {
+        layoutWindow();
+        int mx = lm(rawX);
+        int my = lm(rawY);
+        if (button == 1 && page == MODULES) { // right click stars a module
+            Module m = moduleAt(mx, my);
+            if (m != null) {
+                toggleFavorite(m);
+                return true;
+            }
+        }
+        if (button != 0) {
             return false;
         }
-        int x = paneX;
-        if (my < settingsStartY() - 6 || my >= settingsViewBottom()) {
-            return false;
-        }
-        int y = settingsStartY() - settingsScroll;
-        Module.ModuleStyle style = selected.style();
-        String clickKeyLabel = "Emotes".equals(selected.name) ? "Hold Key" : "Toggle Key";
-        if (inside(mx, my, x + RIGHT_W - 14 - pillW(clickKeyLabel), y - 3, pillW(clickKeyLabel), 20)) {
-            capturingKeybind = selected;
-            focusedTextSetting = null;
-            accentFocus = false;
+        commitText();
+        keyCapture = null;
+        capturingKeybind = null;
+        searchFocus = false;
+        friendFocus = false;
+
+        if (inside(mx, my, ox + PW - 27, oy + 11, 18, 18)) {
+            closeMenu();
             return true;
         }
-        y += 28;
-        if ("Emotes".equals(selected.name)) {
-            if (inside(mx, my, x + RIGHT_W - 14 - pillW("Edit pose"), y - 3, pillW("Edit pose"), 20)) {
-                topTab = 1;
-                youTab = 0;
-                wardrobe.debugTab(7);
+        for (int i = 0; i < NAV.length; i++) {
+            if (inside(mx, my, ox + 8, navY(i), SIDEBAR - 16, NAV_H - 4)) {
+                open(NAV[i]);
                 return true;
             }
-            y += 28;
         }
-        List<String> tabs = tabsFor(selected);
-        if (!tabs.isEmpty()) {
-            int tabX = x + 14;
-            int tabW = (RIGHT_W - 28) / tabs.size();
-            for (String tabName : tabs) {
-                if (inside(mx, my, tabX, y - 3, tabW - 4, 20)) {
-                    settingsTab.put(selected.name, tabName);
-                    return true;
-                }
-                tabX += tabW;
-            }
-            y += 28;
+        if (inside(mx, my, ox + 8, oy + PH - 34, SIDEBAR - 16, 28)) {
+            ModUpdater.click();
+            return true;
         }
-        for (Module.Setting setting : selected.settings) {
-            if (!settingVisible(setting)) {
-                continue;
+        switch (page) {
+            case WARDROBE -> clickWardrobe(mx, my);
+            case FRIENDS -> clickFriends(mx, my);
+            case DESIGN -> designPage.click(mx, my);
+            case SETTINGS -> settingsPage.click(mx, my);
+            case PROFILES -> profilesPage().click(mx, my);
+            default -> clickModules(mx, my);
+        }
+        return true;
+    }
+
+    private void open(Nav nav) {
+        if (nav.page() == HUD_EDITOR) {
+            client.setScreen(new HudLayoutScreen(this));
+            return;
+        }
+        page = nav.page();
+        storeTab = nav.store() ? 1 : 0;
+        if (nav.store()) {
+            Shards.refresh(true);
+        }
+        rebuild();
+    }
+
+    private void clickWardrobe(int mx, int my) {
+        int y = oy + 11;
+        int chipW = shardChipW();
+        if (inside(mx, my, ox + PW - 35 - chipW, y, chipW, 18)) {
+            storeTab = 2;
+            Shards.refresh(true);
+            return;
+        }
+        if (storeTab == 0) {
+            wardrobe.click(mx, my, ox + SIDEBAR - 2, contentY() - 4, PW - SIDEBAR + 2, contentH() + 12);
+            return;
+        }
+        for (int i = 0; i < STORE_TABS.length; i++) {
+            if (inside(mx, my, storeTabX(i), y, 58, 18)) {
+                storeTab = i + 1;
+                Shards.refresh(true);
+                return;
             }
-            int indent = setting.nestUnder == null ? 0 : 12;
-            int tx = x + 14 + indent;
-            if (setting.numeric) {
-                int barX = tx;
-                int barW = RIGHT_W - 28 - indent;
-                if (inside(mx, my, barX, y + 10, barW, 12)) {
-                    draggingSetting = setting;
-                    dragBarX = barX;
-                    dragBarW = barW;
-                    applySliderDrag(setting, barX, barW, mx);
-                    return true;
-                }
-                y += 32;
-            } else if (setting.kind == Module.Setting.Kind.CHOICE) {
-                if (inside(mx, my, tx, y - 2, RIGHT_W - 28 - indent, 20)) {
-                    setting.cycle();
-                    // Cycling the Crosshair style straight to "Drawn" opens the pixel editor right
-                    // away, since otherwise it's easy to miss the separate "Draw own" action row.
-                    if ("Crosshair".equals(selected.name) && "Style".equals(setting.name)
-                            && "Drawn".equalsIgnoreCase(setting.choiceGet.get()) && client != null) {
-                        client.setScreen(new DrawCrosshairScreen(this));
-                    }
-                    return true;
-                }
-                y += 26;
-            } else if (setting.kind == Module.Setting.Kind.TEXT) {
-                if (inside(mx, my, tx, y + 12, RIGHT_W - 28 - indent, 18)) {
-                    focusedTextSetting = setting;
-                    accentFocus = false;
-                    colorFocus = null;
-                    String cur = setting.choiceGet.get();
-                    textDraft = cur == null ? "" : cur;
-                    return true;
-                }
-                y += 34;
-            } else if (setting.kind == Module.Setting.Kind.KEY) {
-                if (inside(mx, my, tx, y - 3, RIGHT_W - 28 - indent, 20)) {
-                    keyCapture = setting;
-                    focusedTextSetting = null;
-                    return true;
-                }
-                y += 26;
-            } else if (setting.kind == Module.Setting.Kind.COLOR) {
-                if (inside(mx, my, x + 14, y - 2, RIGHT_W - 28, 20)) {
-                    colorOpen = colorOpen == setting ? null : setting;
-                    colorFocus = null;
-                    focusedTextSetting = null;
-                    accentFocus = false;
-                    return true;
-                }
-                y += 22;
-                if (colorOpen == setting) {
-                    int barX = tx;
-                    int barW = RIGHT_W - 28 - indent;
-                    if (inside(mx, my, barX, y - 1, barW, 12)) {
-                        hueDrag = setting;
-                        hueBarX = barX;
-                        hueBarW = barW;
-                        applyHue(setting, barX, barW, mx);
-                        return true;
-                    }
-                    int sw2 = Math.min(16, (barW - 4) / PRESETS.length - 3);
-                    for (int i = 0; i < PRESETS.length; i++) {
-                        if (inside(mx, my, barX + i * (sw2 + 3), y + 15, sw2, sw2)) {
-                            setting.intSet.set(0xFF000000 | PRESETS[i]);
-                            AeroClient.CONFIG.save();
-                            return true;
-                        }
-                    }
-                    y += 20 + sw2 + 6;
-                }
-            } else if (setting.kind == Module.Setting.Kind.ACTION) {
-                String lab = setting.actionLabel == null ? "Open" : setting.actionLabel;
-                int aw = Math.max(52, textRenderer.getWidth(lab) + 16);
-                int ax = x + RIGHT_W - 14 - aw;
-                if (setting.group && inside(mx, my, tx, y - 2, 16, 20)) {
-                    toggleGroup(setting);
-                    return true;
-                }
-                if (inside(mx, my, ax, y - 3, aw, 20)) {
-                    if (setting.action != null) {
-                        setting.action.run();
-                    }
-                    return true;
-                }
-                y += 26;
-            } else if (setting.group && inside(mx, my, tx, y - 2, 16, 20)) {
-                toggleGroup(setting);
-                return true;
-            } else if (inside(mx, my, x + RIGHT_W - 52, y - 2, 36, 20)) {
-                setting.boolSet.accept(!setting.boolGet.getAsBoolean());
-                return true;
+        }
+        shop.click(mx, my, contentX(), contentY(), contentW(), contentH() - 8, storeTab);
+        Cosmetics.Item buy = shop.takeBuyRequest();
+        if (buy != null) {
+            storeTab = 0;
+            wardrobe.openBuy(buy);
+        }
+    }
+
+    private Module moduleAt(int mx, int my) {
+        if (!inside(mx, my, contentX(), contentY(), LIST_W - 8, contentH())) {
+            return null;
+        }
+        int y = my - contentY() + Math.round(listShown);
+        for (Row r : rows) {
+            if (r.module() != null && y >= r.y() && y < r.y() + ROW_H - 4) {
+                return r.module();
+            }
+        }
+        return null;
+    }
+
+    private void clickModules(int mx, int my) {
+        int hy = oy + 10;
+        if (inside(mx, my, contentX(), hy, 126, 20)) {
+            searchFocus = true;
+            return;
+        }
+        int[][] chips = chips();
+        for (int i = 0; i < chips.length; i++) {
+            if (inside(mx, my, chips[i][0], hy + 1, chips[i][1], 18)) {
+                debugFilter(i);
+                listShown = 0;
+                return;
+            }
+        }
+        Module m = moduleAt(mx, my);
+        if (m != null) {
+            int toggleX = contentX() + LIST_W - 8 - 38;
+            if (mx >= toggleX && !settingsOnly(m)) {
+                m.toggle();
+                AeroClient.CONFIG.save();
+                Notifications.toggled(m);
+            } else if (mx >= toggleX - 14 && mx < toggleX) {
+                toggleFavorite(m);
             } else {
-                y += 22;
+                select(m);
+            }
+            return;
+        }
+        for (int i = 0; i < FOOT.length; i++) {
+            int[] r = footButton(i);
+            if (inside(mx, my, r[0], footY(), r[1], 19)) {
+                if (i == 0 && selected != null) {
+                    resetModule(selected);
+                    AeroClient.CONFIG.save();
+                } else if (i == 1) {
+                    client.setScreen(new HudLayoutScreen(this));
+                } else if (i == 2) {
+                    closeMenu();
+                }
+                return;
             }
         }
-        return false;
+        if (selected != null && inside(mx, my, paneX(), contentY(), paneW(), paneH())) {
+            cx = mx;
+            cy = my;
+            walkPane();
+            if (handled) {
+                handled = false; // the next draw walks the same rows
+                AeroClient.CONFIG.save();
+            }
+        }
     }
 
     @Override
@@ -2087,38 +1375,32 @@ public class ClickGuiScreenLegacy extends Screen {
         return handleClick(click.x(), click.y(), click.button());
     }
 
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        return handleClick(mouseX, mouseY, button);
-    }
-
     @Override
     public boolean mouseDragged(Click click, double deltaX, double deltaY) {
-        layoutPanel();
-        if (topTab == 1 && youTab == 0 && wardrobe.drag(deltaX / s)) {
-            return true;
+        layoutWindow();
+        int x = lm(click.x());
+        if (page == WARDROBE && storeTab == 0) {
+            return wardrobe.drag(deltaX / s);
+        }
+        if (page == DESIGN) {
+            return designPage.drag(x);
         }
         if (hueDrag != null) {
-            applyHue(hueDrag, hueBarX, hueBarW, lm(click.x()));
-            return true;
+            applyHue(hueDrag, x);
+        } else if (sliderDrag != null) {
+            applySlider(sliderDrag, x);
         }
-        if (draggingSetting != null) {
-            applySliderDrag(draggingSetting, dragBarX, dragBarW, lm(click.x()));
-            return true;
-        }
-        return false;
+        return hueDrag != null || sliderDrag != null;
     }
 
     @Override
     public boolean mouseReleased(Click click) {
         wardrobe.release();
-        if (hueDrag != null) {
-            AeroClient.CONFIG.save();
+        designPage.release();
+        if (hueDrag != null || sliderDrag != null) {
             hueDrag = null;
-            return true;
-        }
-        if (draggingSetting != null) {
+            sliderDrag = null;
             AeroClient.CONFIG.save();
-            draggingSetting = null;
             return true;
         }
         return false;
@@ -2126,231 +1408,148 @@ public class ClickGuiScreenLegacy extends Screen {
 
     @Override
     public boolean mouseScrolled(double rawX, double rawY, double horizontalAmount, double verticalAmount) {
-        layoutPanel();
-        int mouseX = lm(rawX);
-        int mouseY = lm(rawY);
-        if (topTab == 1) {
-            if (youTab == 0) {
-                wardrobe.scroll(mouseX, mouseY, verticalAmount);
-            } else {
-                shop.scroll(verticalAmount);
+        layoutWindow();
+        int x = lm(rawX);
+        int y = lm(rawY);
+        int step = (int) Math.round(verticalAmount * ROW_H);
+        switch (page) { // every position is clamped when drawn
+            case WARDROBE -> {
+                if (storeTab == 0) {
+                    wardrobe.scroll(x, y, verticalAmount);
+                } else {
+                    shop.scroll(verticalAmount);
+                }
             }
-            return true;
+            case FRIENDS -> friendScroll -= step;
+            case DESIGN -> designPage.scroll(verticalAmount);
+            case SETTINGS -> settingsPage.scroll(verticalAmount);
+            case PROFILES -> profilesPage().scroll(verticalAmount);
+            default -> {
+                if (x >= paneX() - 4) {
+                    paneScroll -= step;
+                } else {
+                    listScroll -= step;
+                }
+            }
         }
-        if (topTab == 2) {
-            friendScroll = (int) Math.max(0, friendScroll - verticalAmount * 16);
-            return true;
-        }
-        if (selected != null && (topTab == 0 ? moduleView && !searchView : mouseX >= paneX - 4)) {
-            int view = settingsViewBottom() - (settingsStartY() - 6);
-            settingsScroll = (int) Math.max(0, Math.min(Math.max(0, settingsContentH - view), settingsScroll - verticalAmount * 16));
-            return true;
-        }
-        scroll = (int) Math.max(0, Math.min(Math.max(0, contentH() - listH0), scroll - verticalAmount * 16));
         return true;
     }
 
     public boolean handleKey(int key) {
+        boolean esc = key == GLFW.GLFW_KEY_ESCAPE;
+        boolean back = key == GLFW.GLFW_KEY_BACKSPACE;
+        boolean enter = key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER;
         if (keyCapture != null) {
-            if (key != GLFW.GLFW_KEY_ESCAPE) {
-                keyCapture.intSet.set(key == GLFW.GLFW_KEY_BACKSPACE ? -1 : key);
+            if (!esc) {
+                keyCapture.intSet.set(back ? -1 : key);
                 AeroClient.CONFIG.save();
             }
             keyCapture = null;
             return true;
         }
         if (capturingKeybind != null) {
-            capturingKeybind.style().toggleKey = key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_BACKSPACE ? -1 : key;
+            capturingKeybind.style().toggleKey = esc || back ? -1 : key;
             AeroClient.CONFIG.save();
             capturingKeybind = null;
             return true;
         }
-        if (focusedTextSetting != null) {
-            if (key == GLFW.GLFW_KEY_BACKSPACE && !textDraft.isEmpty()) {
-                textDraft = textDraft.substring(0, textDraft.length() - 1);
-                return true;
-            }
-            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
-                focusedTextSetting.choiceSet.accept(textDraft);
-                AeroClient.CONFIG.save();
-                focusedTextSetting = null;
-                return true;
-            }
-            if (key == GLFW.GLFW_KEY_ESCAPE) {
-                focusedTextSetting = null;
-                return true;
+        if (focusedText != null) {
+            if (back) {
+                textDraft = chop(textDraft);
+            } else if (enter) {
+                commitText();
+            } else if (esc) {
+                focusedText = null;
             }
             return true;
         }
-        if (accentFocus) {
-            if (key == GLFW.GLFW_KEY_BACKSPACE && !accentDraft.isEmpty()) {
-                accentDraft = accentDraft.substring(0, accentDraft.length() - 1);
-                return true;
-            }
-            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
-                applyAccentDraft();
-                return true;
-            }
-            if (key == GLFW.GLFW_KEY_ESCAPE) {
-                accentFocus = false;
-                return true;
-            }
+        if (page == SETTINGS && settingsPage.key(key) || page == PROFILES && profilesPage().key(key)) {
             return true;
         }
-        if (topTab == 2 && (key == GLFW.GLFW_KEY_DELETE || key == GLFW.GLFW_KEY_BACKSPACE) && !friendFocus && friendSel >= 0) {
-            FriendStore.remove(friendSel);
-            friendSel = Math.min(friendSel, FriendStore.size() - 1);
-            return true;
-        }
-        if (wardrobe.searchFocus) {
-            if (key == GLFW.GLFW_KEY_BACKSPACE && !wardrobe.search.isEmpty()) {
-                wardrobe.search = wardrobe.search.substring(0, wardrobe.search.length() - 1);
-                return true;
-            }
-            if (key == GLFW.GLFW_KEY_ESCAPE) {
-                wardrobe.searchFocus = false;
-                return true;
-            }
-        }
-        if (wardrobe.publishFocus) {
-            if (key == GLFW.GLFW_KEY_BACKSPACE && !wardrobe.publishName.isEmpty()) {
-                wardrobe.publishName = wardrobe.publishName.substring(0, wardrobe.publishName.length() - 1);
-                return true;
-            }
-            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
-                wardrobe.submitPublish();
-                return true;
-            }
-            if (key == GLFW.GLFW_KEY_ESCAPE) {
-                wardrobe.publishFocus = false;
-                return true;
-            }
-        }
-        if (friendFocus) {
-            if (key == GLFW.GLFW_KEY_BACKSPACE && !friendDraft.isEmpty()) {
-                friendDraft = friendDraft.substring(0, friendDraft.length() - 1);
-                return true;
-            }
-            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
-                if (FriendStore.add(friendDraft)) {
-                    friendDraft = "";
-                    friendSel = FriendStore.size() - 1;
-                }
-                return true;
-            }
-            if (key == GLFW.GLFW_KEY_ESCAPE) {
-                friendFocus = false;
-                return true;
-            }
-        }
-        if (searchFocus || (topTab == 0 && searching())) {
-            if (key == GLFW.GLFW_KEY_BACKSPACE && !search.isEmpty()) {
-                search = search.substring(0, search.length() - 1);
-                searchFocus = true;
-                rebuild();
-                return true;
-            }
-            if (key == GLFW.GLFW_KEY_ESCAPE) {
-                searchFocus = false;
-                search = "";
-                rebuild();
-                return true;
-            }
-        }
-        if (key == GLFW.GLFW_KEY_F && (GLFW.glfwGetKey(client.getWindow().getHandle(), GLFW.GLFW_KEY_LEFT_CONTROL) == GLFW.GLFW_PRESS)) {
-            topTab = 0;
-            searchView = true;
-            openCard = -1;
-            moduleView = false;
-            searchFocus = true;
-            return true;
-        }
-        if (key == GLFW.GLFW_KEY_ESCAPE) {
-            if (topTab == 0 && moduleView) {
-                moduleView = false;
-            } else if (topTab == 0 && (openCard >= 0 || searchView)) {
-                openCard = -1;
-                searchView = false;
-                search = "";
-                rebuild();
-            } else if (topTab != 0) {
-                topTab = 0;
+        boolean closet = page == WARDROBE && storeTab == 0;
+        if (closet && wardrobe.searchFocus && (back || esc)) {
+            if (back) {
+                wardrobe.search = chop(wardrobe.search);
             } else {
-                closeMenu();
+                wardrobe.searchFocus = false;
             }
             return true;
         }
-        return false;
-    }
-
-    public boolean handleChar(int cp) {
-        boolean printable = cp >= 32 && cp != 127;
-        if (focusedTextSetting != null && printable) {
-            textDraft += Character.toString(cp);
-            return true;
-        }
-        if (colorFocus != null) {
-            char ch = Character.toUpperCase((char) cp);
-            if (ch == '#' || (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'F')) {
-                if (colorDraft.length() < 7) {
-                    colorDraft += ch;
-                }
+        if (closet && wardrobe.publishFocus && (back || enter || esc)) {
+            if (back) {
+                wardrobe.publishName = chop(wardrobe.publishName);
+            } else if (enter) {
+                wardrobe.submitPublish();
+            } else {
+                wardrobe.publishFocus = false;
             }
             return true;
         }
-        if (accentFocus) {
-            char ch = Character.toUpperCase((char) cp);
-            if (ch == '#' || (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'F')) {
-                if (accentDraft.length() < 7) {
-                    accentDraft += ch;
-                }
+        if (page == FRIENDS && friendFocus && (back || enter || esc)) {
+            if (back) {
+                friendDraft = chop(friendDraft);
+            } else if (esc) {
+                friendFocus = false;
+            } else if (FriendStore.add(friendDraft)) {
+                friendDraft = "";
+                friendSel = FriendStore.size() - 1;
             }
             return true;
         }
-        if (playerLookupFocus && printable) {
-            playerLookup += Character.toString(cp);
+        if (page == FRIENDS && !friendFocus && key == GLFW.GLFW_KEY_DELETE) {
+            removeFriend();
             return true;
         }
-        if (wardrobe.publishFocus && printable) {
-            wardrobe.publishName += Character.toString(cp);
-            return true;
-        }
-        if (friendFocus && printable) {
-            friendDraft += Character.toString(cp);
-            return true;
-        }
-        if (topTab == 1 && youTab == 0 && printable) {
-            // Typing in the wardrobe goes straight into its search.
-            wardrobe.searchFocus = true;
-            wardrobe.search += Character.toString(cp);
-            return true;
-        }
-        if (topTab == 0 && printable && keyCapture == null && capturingKeybind == null) {
-            // Start typing anywhere in the client tab to search modules and settings.
-            if (!searchFocus && search.isEmpty() && cp == ' ') {
-                return false;
-            }
-            searchFocus = true;
-            search += Character.toString(cp);
-            scroll = 0;
+        if (page == MODULES && (searchFocus || !search.isEmpty()) && (back || esc)) {
+            search = back ? chop(search) : "";
+            searchFocus = back;
+            listScroll = 0;
             rebuild();
             return true;
         }
-        return false;
+        if (key == GLFW.GLFW_KEY_F && GLFW.glfwGetKey(client.getWindow().getHandle(), GLFW.GLFW_KEY_LEFT_CONTROL) == GLFW.GLFW_PRESS) {
+            page = MODULES;
+            searchFocus = true;
+            rebuild();
+            return true;
+        }
+        if (esc) {
+            closeMenu();
+        }
+        return esc;
     }
 
-    private void applyAccentDraft() {
-        if (selected == null) {
-            accentFocus = false;
-            return;
+    public boolean handleChar(int cp) {
+        if (cp < 32 || cp == 127 || keyCapture != null || capturingKeybind != null) {
+            return false;
         }
-        String hex = accentDraft.startsWith("#") ? accentDraft.substring(1) : accentDraft;
-        try {
-            selected.style().accent = 0xFF000000 | (Integer.parseInt(hex, 16) & 0xFFFFFF);
-            AeroClient.CONFIG.save();
-        } catch (NumberFormatException ignored) {
+        String ch = Character.toString(cp);
+        if (focusedText != null) {
+            textDraft += ch;
+            return true;
         }
-        accentFocus = false;
+        if (page == PROFILES) {
+            return profilesPage().type(cp);
+        }
+        if (page == FRIENDS && friendFocus) {
+            friendDraft += ch;
+            return true;
+        }
+        if (page == WARDROBE && storeTab == 0) {
+            if (wardrobe.publishFocus) {
+                wardrobe.publishName += ch;
+            } else { // typing in the wardrobe goes straight into its search
+                wardrobe.searchFocus = true;
+                wardrobe.search += ch;
+            }
+            return true;
+        }
+        if (page == MODULES && !(cp == ' ' && search.isEmpty())) { // start typing anywhere to search modules and settings
+            searchFocus = true;
+            debugSearch(search + ch);
+            return true;
+        }
+        return false;
     }
 
     @Override
@@ -2363,20 +1562,8 @@ public class ClickGuiScreenLegacy extends Screen {
         return handleChar(input.codepoint());
     }
 
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        return handleKey(keyCode);
-    }
-
-    public boolean charTyped(char chr, int modifiers) {
-        return handleChar(chr);
-    }
-
     private void closeMenu() {
-        if (parent != null) {
-            client.setScreen(parent);
-        } else {
-            client.setScreen(null);
-        }
+        client.setScreen(parent);
     }
 
     @Override

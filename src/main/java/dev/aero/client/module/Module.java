@@ -241,7 +241,8 @@ public class Module {
             return this;
         }
 
-        public void cycle() {
+        /** Next (1) or previous (-1) choice. */
+        public void cycle(int dir) {
             if (kind != Kind.CHOICE || choices == null || choices.length == 0) {
                 return;
             }
@@ -253,7 +254,7 @@ public class Module {
                     break;
                 }
             }
-            choiceSet.accept(choices[(i + 1) % choices.length]);
+            choiceSet.accept(choices[Math.floorMod(i + dir, choices.length)]);
         }
 
         public String label() {

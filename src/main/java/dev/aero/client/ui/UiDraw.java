@@ -20,8 +20,6 @@ public final class UiDraw {
     public static final int HOVER_FILL = 0x26FFFFFF;
     /** Idle card or button lifted a little off the dark glass. */
     public static final int LIFT = 0x12FFFFFF;
-    /** Rim of a selected pill / tab, as in the reference design. */
-    public static final int SELECT_RIM = 0xB3FFFFFF;
     public static final int SURFACE = 0x5A0A0B0F;
 
     /** Multiplies the alpha of every UiDraw fill (fading cards in/out); 1 = normal. */
@@ -396,20 +394,38 @@ public final class UiDraw {
     }
 
     public static void pill(DrawContext c, int x, int y, int w, int h, boolean on) {
-        // Selected = light fill with a white rim; idle = a faint chip on the dark glass.
-        roundRect(c, x, y, w, h, h / 2, on ? 0x2EFFFFFF : 0x0FFFFFFF);
-        roundBorder(c, x, y, w, h, h / 2, on ? SELECT_RIM : 0x1FFFFFFF);
+        row(c, x, y, w, h, false, on ? 1f : 0f);
     }
 
     public static void toggle(DrawContext c, int x, int y, boolean on) {
-        if (on) {
-            roundGradient(c, x, y + 1, 28, 14, 7, accent(), accent2(), false);
-        } else {
-            roundRect(c, x, y + 1, 28, 14, 7, 0x33FFFFFF);
+        toggle(c, x, y, on ? 1f : 0f);
+    }
+
+    /** Switch on its way from off (0) to on (1). */
+    public static void toggle(DrawContext c, int x, int y, float t) {
+        roundRect(c, x, y + 1, 28, 14, 7, 0x24FFFFFF);
+        if (t > 0f) {
+            int a = Math.round(0xE0 * t);
+            roundGradient(c, x, y + 1, 28, 14, 7, withAlpha(accent(), a), withAlpha(accent2(), a), false);
         }
-        roundBorder(c, x, y + 1, 28, 14, 7, on ? 0x66FFFFFF : 0x40FFFFFF);
-        int knobX = on ? x + 15 : x + 2;
-        roundRect(c, knobX, y + 3, 10, 10, 5, on ? 0xFFFFFFFF : 0xFF9AA0AB);
+        roundRect(c, x + 2 + Math.round(13 * t), y + 3, 10, 10, 5, t > 0.5f ? 0xFFFFFFFF : 0xFF9AA0AB);
+    }
+
+    /** The menu window: nearly solid (the Glass setting covers the rest), one thin rim, crisp dark edge. */
+    public static void window(DrawContext c, int x, int y, int w, int h) {
+        roundBorder(c, x - 1, y - 1, w + 2, h + 2, CORNER, 0x66000000);
+        float o = Math.min(1f, 0.82f + glassOpacity() * 0.18f + Themes.current().solid());
+        roundRect(c, x, y, w, h, CORNER, withAlpha(Themes.base(), Math.round(255 * o)));
+        roundBorder(c, x, y, w, h, CORNER, 0x26FFFFFF);
+    }
+
+    /** One line of the menu: idle, hovered, or on / selected (accent tint and rim, strength 0..1). */
+    public static void row(DrawContext c, int x, int y, int w, int h, boolean hover, float accent) {
+        roundRect(c, x, y, w, h, CORNER, hover ? 0x1EFFFFFF : 0x10FFFFFF);
+        if (accent > 0f) {
+            roundRect(c, x, y, w, h, CORNER, withAlpha(accent(), Math.round(0x38 * accent)));
+            roundBorder(c, x, y, w, h, CORNER, withAlpha(accent(), Math.round(0xC0 * accent)));
+        }
     }
 
     public static void slider(DrawContext c, int x, int y, int w, float t) {

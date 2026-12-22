@@ -250,7 +250,7 @@ public final class WardrobePanel {
         ctx.fill(x + 3, y + 5, x + 5, y + 7, 0xFFFFFFFF);
     }
 
-    private static final int BTN_W = 56;
+    private static final int BTN_W = 62;
     private static final int BTN_H = 14;
 
     private int btnX(int i) {
@@ -566,7 +566,7 @@ public final class WardrobePanel {
     }
 
     private void drawBuyDialog(DrawContext ctx, TextRenderer tr, int mx, int my, int x, int y, int w, int h) {
-        ctx.fill(x + 4, y, x + w - 4, y + h - 4, 0x55E9EDF4);
+        ctx.fill(x + 4, y, x + w - 4, y + h - 4, 0xB0000000);
         int[] r = dialogRect(x, y, w, h);
         UiDraw.glass(ctx, r[0], r[1], r[2], r[3], 0, 16);
         Cosmetics.Item item = pendingBuy;
