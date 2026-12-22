@@ -172,7 +172,10 @@ final class SettingsPanel {
                 c.menuEffects |= v; // picking one is asking to see it
             });
         }
-        y += (MenuEffects.EFFECTS.length + 1) / 2 * ROW_H;
+        int n = MenuEffects.EFFECTS.length;
+        toggle(x + n % 2 * (half + gap), y + n / 2 * ROW_H, half, "On the title screen", "Shows your effects there too",
+                () -> c.menuEffectsTitle, v -> c.menuEffectsTitle = v);
+        y += (n + 2) / 2 * ROW_H;
 
         y = header(x, y + 4, w, "Accent");
         y = swatches(x + 2, y + 2, Themes.SOLID, c);

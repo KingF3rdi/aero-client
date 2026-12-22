@@ -1004,6 +1004,24 @@ public final class DevShot {
             AeroClient.CONFIG.menuEffects = !on.contains("Off");
             return;
         }
+        if (step.startsWith("j_sky_")) { // Aero title screen with a sky, e.g. j_sky_Dusk
+            AeroClient.CONFIG.titleSky = step.substring(6);
+            AeroClient.CONFIG.menuEffects = AeroClient.CONFIG.menuEffectsTitle = true;
+            AeroClient.CONFIG.aeroTitleScreen = true;
+            mc.setScreen(new dev.aero.client.ui.AeroTitleScreen());
+            return;
+        }
+        if (step.startsWith("j_van_")) { // the vanilla title screen
+            AeroClient.CONFIG.titleSky = step.substring(6);
+            AeroClient.CONFIG.menuEffects = AeroClient.CONFIG.menuEffectsTitle = true;
+            AeroClient.CONFIG.aeroTitleScreen = false;
+            mc.setScreen(new TitleScreen());
+            return;
+        }
+        if (step.equals("j_titleoff")) {
+            AeroClient.CONFIG.menuEffectsTitle = false;
+            return;
+        }
         if (step.startsWith("scroll")) {
             gui.mouseScrolled(mc.getWindow().getScaledWidth() * 0.6, mc.getWindow().getScaledHeight() * 0.5, 0, -Integer.parseInt(step.substring(6)));
             return;
@@ -1016,7 +1034,7 @@ public final class DevShot {
             for (var e : dev.aero.client.ui.MenuEffects.EFFECTS) {
                 on.append(e.get().apply(AeroClient.CONFIG) ? e.name() + " " : "");
             }
-            log(mc, "CHECK click " + step + " effects=" + AeroClient.CONFIG.menuEffects + " on: " + on);
+            log(mc, "CHECK click " + step + " effects=" + AeroClient.CONFIG.menuEffects + " title=" + AeroClient.CONFIG.menuEffectsTitle + " on: " + on);
             return;
         }
         if (step.startsWith("style_")) {

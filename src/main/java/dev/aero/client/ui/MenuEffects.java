@@ -32,6 +32,18 @@ public final class MenuEffects {
 
     private MenuEffects() {}
 
+    /** Title screen: the same effects over the whole screen, sized like in the menu at any GUI scale. */
+    public static void drawTitle(DrawContext c, int w, int h) {
+        if (AeroClient.CONFIG == null || !AeroClient.CONFIG.menuEffectsTitle || h <= 0) {
+            return;
+        }
+        float f = h / 450f;
+        c.getMatrices().pushMatrix();
+        c.getMatrices().scale(f, f);
+        draw(c, -1, -1, Math.round(w / f) + 2, 452); // one unit over the edge: draw() leaves the window's rim free
+        c.getMatrices().popMatrix();
+    }
+
     static void draw(DrawContext c, int x, int y, int w, int h) {
         ClientConfig cfg = AeroClient.CONFIG;
         if (!cfg.menuEffects) {

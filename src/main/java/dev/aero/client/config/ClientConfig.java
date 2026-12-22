@@ -385,6 +385,7 @@ public class ClientConfig {
     public String menuSize = "Normal";
     /** Animated effects behind the menu's glass (ui/MenuEffects): all of them, then one switch each. */
     public boolean menuEffects = true;
+    public boolean menuEffectsTitle = true;
     public boolean menuRain = true;
     public boolean menuSnow = false;
     public boolean menuStars = false;

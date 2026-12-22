@@ -91,6 +91,7 @@ public class AeroTitleScreen extends Screen {
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta); // background: the chosen sky or vanilla's panorama
+        MenuEffects.drawTitle(context, width, height);
         float s = scale();
         int mx = Math.round(mouseX / s);
         int my = Math.round(mouseY / s);
