@@ -162,6 +162,18 @@ final class SettingsPanel {
         }
         y += (Themes.THEMES.length + cols - 1) / cols * (cardH + 20);
 
+        y = header(x, y + 4, w, "Background effects");
+        y = toggle(x, y, w, "Effects", "Off: a calm background, your choice below is kept", () -> c.menuEffects, v -> c.menuEffects = v);
+        int half = (w - gap) / 2;
+        for (int i = 0; i < MenuEffects.EFFECTS.length; i++) {
+            MenuEffects.Effect e = MenuEffects.EFFECTS[i];
+            toggle(x + i % 2 * (half + gap), y + i / 2 * ROW_H, half, e.name(), e.desc(), () -> e.get().apply(c), v -> {
+                e.set().accept(c, v);
+                c.menuEffects |= v; // picking one is asking to see it
+            });
+        }
+        y += (MenuEffects.EFFECTS.length + 1) / 2 * ROW_H;
+
         y = header(x, y + 4, w, "Accent");
         y = swatches(x + 2, y + 2, Themes.SOLID, c);
         y = swatches(x + 2, y, Themes.GRADIENT, c);
@@ -177,8 +189,7 @@ final class SettingsPanel {
             }
         });
 
-        y = header(x, y + 4, w, "Background");
-        y = toggle(x, y, w, "Rain", "Falls behind the menu, tinted with your accent", () -> c.menuRain, v -> c.menuRain = v);
+        y = header(x, y + 4, w, "Window");
         int gy = y;
         y = row(x, y, w, "Glass", "Lower shows more of the game behind the menu", 240, (rx, ry) -> {
             glassX = rx - 230;
@@ -262,7 +273,7 @@ final class SettingsPanel {
     private boolean themeCard(int x, int y, int w, int h, Themes.Theme t, boolean on) {
         if (g != null) {
             int acc = t.accent() | 0xFF000000;
-            UiDraw.roundRect(g, x, y, w, h, 6, t.base() | 0xFF000000);
+            UiDraw.roundGradient(g, x, y, w, h, 6, t.base() | 0xFF000000, t.bottom() | 0xFF000000, false);
             UiDraw.roundGradient(g, x, y, w, h, 6, 0x14FFFFFF, 0x04FFFFFF, false);
             FillBatch b = new FillBatch(g);
             int side = Math.round(w * 0.24f);

@@ -507,7 +507,8 @@ public final class UiDraw {
     public static void window(DrawContext c, int x, int y, int w, int h) {
         roundBorder(c, x - 1, y - 1, w + 2, h + 2, cap(), 0x66000000);
         float o = Math.min(1f, 0.82f + glassOpacity() * 0.18f + Themes.current().solid());
-        roundRect(c, x, y, w, h, cap(), withAlpha(Themes.base(), Math.round(255 * o)));
+        int a = Math.round(255 * o);
+        roundGradient(c, x, y, w, h, cap(), withAlpha(Themes.base(), a), withAlpha(Themes.current().bottom(), a), false);
         roundBorder(c, x, y, w, h, cap(), 0x26FFFFFF);
     }
 

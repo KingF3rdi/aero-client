@@ -73,7 +73,7 @@ public final class LineIcons {
 
     private static void paint(Graphics2D g, String name) {
         switch (name) {
-            case "cloud" -> { // soft round blur, stretched by MenuRain
+            case "cloud" -> { // soft round blur, stretched by MenuEffects
                 g.setPaint(new java.awt.RadialGradientPaint(32, 32, 32, new float[]{0f, 0.35f, 0.7f, 1f},
                         new Color[]{new Color(255, 255, 255, 255), new Color(255, 255, 255, 175), new Color(255, 255, 255, 45), new Color(255, 255, 255, 0)}));
                 g.fillRect(0, 0, S, S);

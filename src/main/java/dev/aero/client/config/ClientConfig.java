@@ -383,8 +383,17 @@ public class ClientConfig {
     public String uiTheme = "Rainy";
     public int uiAccent2 = 0;
     public String menuSize = "Normal";
-    /** Animated rain behind the menu's glass. */
+    /** Animated effects behind the menu's glass (ui/MenuEffects): all of them, then one switch each. */
+    public boolean menuEffects = true;
     public boolean menuRain = true;
+    public boolean menuSnow = false;
+    public boolean menuStars = false;
+    public boolean menuAurora = false;
+    public boolean menuEmbers = false;
+    public boolean menuPetals = false;
+    public boolean menuFireflies = false;
+    public boolean menuBubbles = false;
+    public boolean menuCode = false;
     /** Names of the modules starred in the menu. */
     public java.util.List<String> favorites = new java.util.ArrayList<>();
     public boolean notifyFriendOnline = true;

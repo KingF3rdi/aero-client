@@ -448,9 +448,7 @@ public class ClickGuiScreenLegacy extends Screen {
 
     private void drawWindow(DrawContext c, int mx, int my) {
         UiDraw.window(c, ox, oy, PW, PH);
-        if (AeroClient.CONFIG.menuRain) {
-            MenuRain.draw(c, ox, oy, PW, PH);
-        }
+        MenuEffects.draw(c, ox, oy, PW, PH);
         drawSidebar(c, mx, my);
         drawHeader(c, mx, my);
         int x = contentX();

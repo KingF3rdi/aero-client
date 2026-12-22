@@ -986,6 +986,39 @@ public final class DevShot {
             gui.debugSelectByName(step.substring(2).replace('_', ' '));
             return;
         }
+        if (step.startsWith("th_")) {
+            for (var t : dev.aero.client.ui.Themes.THEMES) {
+                if (t.name().equals(step.substring(3).replace('_', ' '))) {
+                    AeroClient.CONFIG.uiTheme = t.name();
+                    AeroClient.CONFIG.uiAccent = t.accent();
+                    AeroClient.CONFIG.uiAccent2 = 0;
+                }
+            }
+            return;
+        }
+        if (step.startsWith("fx_")) { // only the named effects, e.g. fx_Snow+Stars
+            var on = List.of(step.substring(3).replace('_', ' ').split("\\+"));
+            for (var e : dev.aero.client.ui.MenuEffects.EFFECTS) {
+                e.set().accept(AeroClient.CONFIG, on.contains(e.name()));
+            }
+            AeroClient.CONFIG.menuEffects = !on.contains("Off");
+            return;
+        }
+        if (step.startsWith("scroll")) {
+            gui.mouseScrolled(mc.getWindow().getScaledWidth() * 0.6, mc.getWindow().getScaledHeight() * 0.5, 0, -Integer.parseInt(step.substring(6)));
+            return;
+        }
+        if (step.startsWith("click_")) { // click_x_y in 1600x900 screenshot pixels
+            String[] p = step.split("_");
+            gui.mouseClicked(new net.minecraft.client.gui.Click(Integer.parseInt(p[1]) / 1600.0 * mc.getWindow().getScaledWidth(),
+                    Integer.parseInt(p[2]) / 900.0 * mc.getWindow().getScaledHeight(), new net.minecraft.client.input.MouseInput(0, 0)), false);
+            var on = new StringBuilder();
+            for (var e : dev.aero.client.ui.MenuEffects.EFFECTS) {
+                on.append(e.get().apply(AeroClient.CONFIG) ? e.name() + " " : "");
+            }
+            log(mc, "CHECK click " + step + " effects=" + AeroClient.CONFIG.menuEffects + " on: " + on);
+            return;
+        }
         if (step.startsWith("style_")) {
             AeroClient.CONFIG.buttonStyle = step.substring(6);
             gui.debugTab(3, 0);

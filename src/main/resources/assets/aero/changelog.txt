@@ -1,3 +1,5 @@
+• 11 new menu themes with color gradients, from Sunset to Bloodmoon
+• 9 background effects to mix, each with its own switch: Snow, Stars, Northern lights, Embers, Petals and more
 • Browser: websites inside the game (Misc)
 • Fight Presets: Sword, Axe, Crystal, Mace, UHC or Cart modules with one key
 • Dynamic Lights, Better Grass and 3D Skin Layers
@@ -8,5 +10,5 @@
 • New to look at: Item Physics, Loot Beams, Custom Fog, Hide Grass, Jump Circles, Direction HUD, Frame Monitor and more
 • New for players: Command Keys, Drop Guard, Chat Heads
 • New menu: one window with a sidebar, module list on the left, settings right next to it
-• Rain behind the menu, new Rainy theme, both under Design
+• Rain behind the menu and a Rainy theme
 • Star modules as favorites, filter by Active, search finds settings too
