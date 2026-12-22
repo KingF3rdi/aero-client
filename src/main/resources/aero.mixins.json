@@ -64,6 +64,7 @@
     "TooltipOpacityMixin",
     "EntityFlagInvoker",
     "FreelookMixin",
+    "MouseScrollMixin",
     "CameraInvoker",
     "DrawContextDurabilityMixin",
     "MinecraftClientSessionAccessor",

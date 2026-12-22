@@ -1,6 +1,6 @@
 package dev.aero.client.mixin;
 
-import dev.aero.client.AeroClient;
+import dev.aero.client.ui.Menus;
 import dev.aero.client.ui.UiDraw;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
@@ -18,7 +18,7 @@ public abstract class VanillaSliderMixin {
 
     @Inject(method = "renderWidget(Lnet/minecraft/client/gui/DrawContext;IIF)V", at = @At("HEAD"), cancellable = true, require = 0)
     private void aero$slider(DrawContext context, int mx, int my, float delta, CallbackInfo ci) {
-        if (AeroClient.CONFIG == null || !AeroClient.CONFIG.vanillaUi) {
+        if (!Menus.styleVanilla()) {
             return;
         }
         SliderWidget w = (SliderWidget) (Object) this;

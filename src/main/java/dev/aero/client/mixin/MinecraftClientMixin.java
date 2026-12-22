@@ -68,12 +68,15 @@ public class MinecraftClientMixin {
         if (mc.getWindow() == null) {
             return;
         }
-        boolean down = GLFW.glfwGetKey(mc.getWindow().getHandle(), GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS;
+        boolean shift = GLFW.glfwGetKey(mc.getWindow().getHandle(), GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS;
+        boolean down = shift || dev.aero.client.AeroClient.menuKeyDown(mc);
         if (down && !this.aeroGuiHeld && mc.world != null) {
             Screen screen = mc.currentScreen;
             boolean chat = screen instanceof net.minecraft.client.gui.screen.ChatScreen;
             if (Menus.isClickGui(screen)) {
-                mc.setScreen(null);
+                if (shift) { // the player's own key may be a letter they are typing into the search
+                    mc.setScreen(null);
+                }
             } else if (!chat && (screen == null || Menus.isPauseOverlay(screen))) {
                 mc.setScreen(Menus.clickGui(null, false));
             }

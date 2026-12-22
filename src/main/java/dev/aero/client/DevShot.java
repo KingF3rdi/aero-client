@@ -43,6 +43,8 @@ public final class DevShot {
                 buildBenchSteps();
             } else if (System.getProperty("aero.six") != null) {
                 buildSixSteps();
+            } else if (System.getProperty("aero.keys") != null) {
+                buildKeySteps();
             } else if (System.getProperty("aero.extras") != null) {
                 buildExtraSteps();
             } else if (System.getProperty("aero.hats") != null) {
@@ -428,6 +430,90 @@ public final class DevShot {
     /** The modules drawn by ExtraHud and Extras: -Daero.world=1 -Daero.extras=1. */
     private static void six(String name, int wait, java.util.function.Consumer<MinecraftClient> run) {
         STEPS.add(new Step("six_" + name, () -> run.accept(MinecraftClient.getInstance()), wait));
+    }
+
+    /** Presses or releases a key of this window only, as if it came from the keyboard. */
+    private static void key(MinecraftClient mc, int vk, int scan, boolean down) {
+        long hwnd = org.lwjgl.glfw.GLFWNativeWin32.glfwGetWin32Window(mc.getWindow().getHandle());
+        org.lwjgl.system.windows.User32.PostMessage(hwnd, down ? 0x100 : 0x101, vk, (down ? 1L : 0xC0000001L) | (long) scan << 16);
+    }
+
+    private static void clickAt(MinecraftClient mc, int x, int y) { // in 1600x900 screenshot pixels
+        if (mc.currentScreen == null) {
+            log(mc, "CHECK FAIL no screen to click");
+            return;
+        }
+        mc.currentScreen.mouseClicked(new net.minecraft.client.gui.Click(x / 1600.0 * mc.getWindow().getScaledWidth(),
+                y / 900.0 * mc.getWindow().getScaledHeight(), new net.minecraft.client.input.MouseInput(0, 0)), false);
+    }
+
+    /** Setting the zoom key by click and key press, zooming with it, and the game menu with and without Aero's look. */
+    private static void buildKeySteps() {
+        var c = AeroClient.CONFIG;
+        six("k_setup", 60, mc -> {
+            mc.getWindow().setWindowedSize(1600, 900);
+            mc.options.pauseOnLostFocus = false;
+            AeroClient.menuKey().setBoundKey(net.minecraft.client.util.InputUtil.Type.KEYSYM.createFromCode(org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_SHIFT));
+            c.zoom = true;
+            c.vanillaUi = true;
+            c.vanillaGameMenu = false;
+        });
+        six("k_menu", 30, mc -> {
+            var gui = new dev.aero.client.ui.ClickGuiModern(null, false);
+            mc.setScreen(gui);
+            gui.debugSelectByName("Zoom");
+        });
+        six("k_wait", 20, mc -> clickAt(mc, 1420, 261));
+        six("k_alt", 20, mc -> {
+            key(mc, 0x12, 0x38, true);
+            key(mc, 0x12, 0x38, false);
+        });
+        six("k_set", 20, mc -> {
+            log(mc, "CHECK zoom key after Alt = " + c.zoomKey);
+            clickAt(mc, 1420, 261);
+            key(mc, 0x56, 0x2F, true);
+            key(mc, 0x56, 0x2F, false);
+        });
+        six("k_game", 30, mc -> {
+            log(mc, "CHECK zoom key after V = " + c.zoomKey);
+            mc.setScreen(null);
+        });
+        six("k_zoomed", 40, mc -> key(mc, 0x56, 0x2F, true));
+        six("k_released", 20, mc -> {
+            log(mc, "CHECK zooming while held = " + Visuals.zooming() + " x" + Visuals.zoomFactor());
+            org.lwjgl.system.windows.User32.PostMessage(org.lwjgl.glfw.GLFWNativeWin32.glfwGetWin32Window(mc.getWindow().getHandle()), 0x20A, 360L << 16, 0); // wheel up 3 steps
+        });
+        six("k_unzoom", 20, mc -> {
+            log(mc, "CHECK after 3 wheel steps x" + Visuals.zoomFactor() + " slot=" + mc.player.getInventory().getSelectedSlot());
+            key(mc, 0x56, 0x2F, false);
+        });
+        six("k_esc_aero", 20, mc -> {
+            log(mc, "CHECK zooming after release = " + Visuals.zooming() + " x" + Visuals.zoomFactor() + " wheel taken = " + Visuals.scrollZoom(1));
+            mc.setScreen(new net.minecraft.client.gui.screen.GameMenuScreen(true));
+        });
+        six("k_settings", 30, mc -> {
+            var gui = new dev.aero.client.ui.ClickGuiModern(null, false);
+            mc.setScreen(gui);
+            gui.debugTab(4, 0);
+        });
+        six("k_menukey", 20, mc -> { // Settings page: menu key to M
+            clickAt(mc, 800, 170);
+            key(mc, 0x4D, 0x32, true);
+            key(mc, 0x4D, 0x32, false);
+        });
+        six("k_closed", 20, mc -> {
+            log(mc, "CHECK menu key = " + AeroClient.menuKey().getBoundKeyLocalizedText().getString());
+            mc.setScreen(null);
+        });
+        six("k_opened", 20, mc -> key(mc, 0x4D, 0x32, true));
+        six("k_esc_vanilla", 20, mc -> {
+            log(mc, "CHECK M opened " + mc.currentScreen);
+            key(mc, 0x4D, 0x32, false);
+            c.vanillaGameMenu = true;
+            mc.setScreen(new net.minecraft.client.gui.screen.GameMenuScreen(true));
+        });
+        six("k_options_vanilla", 20, mc -> mc.setScreen(new net.minecraft.client.gui.screen.option.OptionsScreen(mc.currentScreen, mc.options)));
+        six("k_end", 5, mc -> mc.scheduleStop());
     }
 
     /** Fight Presets, lyrics, Dynamic Lights, Better Grass, 3D Skin Layers and the browser. */

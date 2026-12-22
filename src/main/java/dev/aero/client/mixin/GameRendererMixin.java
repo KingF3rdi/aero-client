@@ -51,12 +51,10 @@ public class GameRendererMixin {
     }
 
     @Inject(method = "getFov", at = @At("RETURN"), cancellable = true, require = 0)
-    private void aero$zoom(CallbackInfoReturnable<Double> cir) {
-        if (dev.aero.client.Visuals.zooming() && AeroClient.CONFIG != null) {
-            Object v = cir.getReturnValue();
-            if (v instanceof Number n) {
-                cir.setReturnValue(n.doubleValue() / Math.max(1.0, AeroClient.CONFIG.zoomInitial));
-            }
+    private void aero$zoom(net.minecraft.client.render.Camera camera, float tickProgress, boolean world, CallbackInfoReturnable<Float> cir) {
+        float zoom = dev.aero.client.Visuals.zoomFactor();
+        if (zoom > 1f && (world || AeroClient.CONFIG.zoomHands)) { // world = false: the field of view of the hand
+            cir.setReturnValue(cir.getReturnValueF() / zoom);
         }
     }
 

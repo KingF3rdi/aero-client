@@ -154,7 +154,7 @@ public final class Modules {
                 .setting("Toggle instead of hold", () -> c.freelookToggle, v -> c.freelookToggle = v));
         add(new Module("Zoom", "Hold zoom key to zoom the camera", Category.PLAYER,
                 () -> c.zoom, v -> c.zoom = v)
-                .setting("Zoom Key", () -> c.zoomKey, v -> c.zoomKey = v, 32, 90)
+                .settingKey("Zoom key", () -> c.zoomKey, v -> c.zoomKey = v)
                 .setting("Toggle", () -> c.zoomToggle, v -> c.zoomToggle = v)
                 .settingF("Initial zoom", () -> (double) c.zoomInitial, v -> c.zoomInitial = (float) v, 1, 10)
                 .settingF("Zoom in time", () -> (double) c.zoomInTime, v -> c.zoomInTime = (float) v, 0, 3)

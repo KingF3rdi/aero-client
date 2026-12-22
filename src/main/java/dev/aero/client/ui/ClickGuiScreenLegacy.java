@@ -143,6 +143,8 @@ public class ClickGuiScreenLegacy extends Screen {
     private int dragW;
     private Module.Setting keyCapture;
     private Module capturingKeybind;
+    /** When a key was last set: the letter it types arrives right after and must not land in the search. */
+    private long keySetAt = System.nanoTime() - 1_000_000_000L;
     private Module.Setting focusedText;
     private String textDraft = "";
 
@@ -1004,7 +1006,8 @@ public class ClickGuiScreenLegacy extends Screen {
             return "F" + (key - GLFW.GLFW_KEY_F1 + 1);
         }
         String n = GLFW.glfwGetKeyName(key, 0);
-        return n != null ? n.toUpperCase(Locale.ROOT) : "#" + key;
+        return n != null ? n.toUpperCase(Locale.ROOT) // Alt, Ctrl, Tab and the like have no printed letter
+                : net.minecraft.client.util.InputUtil.Type.KEYSYM.createFromCode(key).getLocalizedText().getString();
     }
 
     private static String numberLabel(Module.Setting st) {
@@ -1449,12 +1452,14 @@ public class ClickGuiScreenLegacy extends Screen {
                 AeroClient.CONFIG.save();
             }
             keyCapture = null;
+            keySetAt = System.nanoTime();
             return true;
         }
         if (capturingKeybind != null) {
             capturingKeybind.style().toggleKey = esc || back ? -1 : key;
             AeroClient.CONFIG.save();
             capturingKeybind = null;
+            keySetAt = System.nanoTime();
             return true;
         }
         if (focusedText != null) {
@@ -1526,6 +1531,10 @@ public class ClickGuiScreenLegacy extends Screen {
     public boolean handleChar(int cp) {
         if (cp < 32 || cp == 127 || keyCapture != null || capturingKeybind != null) {
             return false;
+        }
+        if (System.nanoTime() - keySetAt < 600_000_000L) {
+            keySetAt = System.nanoTime(); // still held: its repeats follow
+            return true;
         }
         String ch = Character.toString(cp);
         if (focusedText != null) {

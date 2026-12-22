@@ -220,8 +220,7 @@ public final class Visuals {
     private static boolean zoomKeyDown(MinecraftClient mc, ClientConfig c) {
         try {
             long handle = mc.getWindow().getHandle();
-            int key = Math.max(32, Math.min(90, c.zoomKey));
-            return GLFW.glfwGetKey(handle, key) == GLFW.GLFW_PRESS;
+            return c.zoomKey > 0 && GLFW.glfwGetKey(handle, c.zoomKey) == GLFW.GLFW_PRESS;
         } catch (Throwable ignored) {
             return false;
         }
@@ -237,6 +236,42 @@ public final class Visuals {
             return zoomLatched;
         }
         return zoomKeyDown(mc, c);
+    }
+
+    private static float zoomProgress; // 0 = normal view, 1 = fully zoomed
+    private static float zoomTarget = 1f;
+    private static float zoomLevel = 1f; // follows zoomTarget, so wheel steps glide
+    private static long zoomFrame;
+
+    /** How much the view is magnified this frame, eased over the module's zoom in and zoom out times. */
+    public static float zoomFactor() {
+        ClientConfig c = cfg();
+        if (c == null) {
+            return 1f;
+        }
+        long now = System.nanoTime();
+        float dt = Math.min(0.1f, (now - zoomFrame) / 1e9f);
+        zoomFrame = now;
+        boolean on = zooming();
+        if (on && zoomProgress == 0f) {
+            zoomTarget = zoomLevel = Math.max(1f, c.zoomInitial);
+        }
+        float time = on ? c.zoomInTime : c.zoomOutTime;
+        float step = time <= 0.01f ? 1f : dt / time;
+        zoomProgress = Math.max(0f, Math.min(1f, zoomProgress + (on ? step : -step)));
+        zoomLevel += (zoomTarget - zoomLevel) * (1f - (float) Math.exp(-dt * 15f));
+        float eased = zoomProgress * zoomProgress * (3f - 2f * zoomProgress); // same curve both ways: no jump when released early
+        return 1f + (zoomLevel - 1f) * eased;
+    }
+
+    /** One wheel step while zoomed; true when the zoom took it. */
+    public static boolean scrollZoom(double amount) {
+        ClientConfig c = cfg();
+        if (c == null || !c.zoomScroll || !zooming()) {
+            return false;
+        }
+        zoomTarget = Math.max(1f, Math.min(50f, zoomTarget * (float) Math.pow(1.25, amount)));
+        return true;
     }
 
     /**

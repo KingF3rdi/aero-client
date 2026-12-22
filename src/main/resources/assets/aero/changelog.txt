@@ -1,3 +1,6 @@
+• Zoom no longer crashes the game; zoom times, scroll zoom and hand FOV work now
+• Zoom key and menu key can be set to any key now
+• New setting Vanilla game menu: Esc menu and options look like Minecraft
 • 11 new menu themes with color gradients, from Sunset to Bloodmoon
 • 9 background effects to mix, each with its own switch: Snow, Stars, Northern lights, Embers, Petals and more, on the title screen too
 • Browser: websites inside the game (Misc)

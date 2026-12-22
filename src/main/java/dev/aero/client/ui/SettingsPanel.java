@@ -109,6 +109,7 @@ final class SettingsPanel {
         y = toggle(x, y, col, "Other players' cosmetics", "Capes, wings and hats of Aero users",
                 () -> c.showOthersCosmetics, v -> c.showOthersCosmetics = v);
         y = toggle(x, y, col, "Aero title screen", "Off: the vanilla title screen", () -> c.aeroTitleScreen, v -> c.aeroTitleScreen = v);
+        y = toggle(x, y, col, "Vanilla game menu", "Esc menu and options look like Minecraft", () -> c.vanillaGameMenu, v -> c.vanillaGameMenu = v);
         y = header(x, y + 8, col, "Notifications");
         y = toggle(x, y, col, "Friend comes online", "A small message in the corner", () -> c.notifyFriendOnline, v -> c.notifyFriendOnline = v);
         y = toggle(x, y, col, "Play a sound", "Together with that message", () -> c.notifySound, v -> c.notifySound = v);

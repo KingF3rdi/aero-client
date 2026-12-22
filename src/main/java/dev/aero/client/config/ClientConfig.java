@@ -375,6 +375,8 @@ public class ClientConfig {
     /** Send equipped cosmetics to the Aero server so other players see them. */
     public boolean shareProfile = true;
     public boolean vanillaUi = true;
+    /** Esc menu and the options behind it keep Minecraft's own buttons and sliders, even with vanillaUi on. */
+    public boolean vanillaGameMenu = false;
     /** Esc opens the Aero pause menu; off = the vanilla game menu. */
     public boolean aeroTitleScreen = true;
     /** Menu panels and cards, % opaque (the rest shows the blurred game). Renamed from menuOpacity so the lower default reaches existing configs. */

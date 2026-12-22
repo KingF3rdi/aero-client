@@ -32,6 +32,12 @@ public final class Menus {
         return screen instanceof net.minecraft.client.gui.screen.GameMenuScreen;
     }
 
+    /** Whether vanilla buttons and sliders get Aero's look right now. */
+    public static boolean styleVanilla() {
+        var c = dev.aero.client.AeroClient.CONFIG;
+        return c != null && c.vanillaUi && !(c.vanillaGameMenu && net.minecraft.client.MinecraftClient.getInstance().world != null);
+    }
+
     private static boolean exists(String name) {
         try {
             Class.forName(name, false, Screen.class.getClassLoader());

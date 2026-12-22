@@ -130,15 +130,9 @@ public class AeroClient implements ClientModInitializer {
 
     private static KeyBinding registerMenuKey() {
         try {
-            Class<?> cat = Class.forName("net.minecraft.client.option.KeyBinding$Category");
-            Class<?> id = Class.forName("net.minecraft.util.Identifier");
-            Object ident = id.getMethod("of", String.class, String.class).invoke(null, MOD_ID, "main");
-            Object category = cat.getMethod("create", id).invoke(null, ident);
-            Constructor<?> ctor = KeyBinding.class.getConstructor(
-                    String.class, InputUtil.Type.class, int.class, cat);
-            KeyBinding binding = (KeyBinding) ctor.newInstance(
-                    "key.aero.clickgui", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, category);
-            return KeyBindingHelper.registerKeyBinding(binding);
+            // direct calls: looked up by name this failed in the released jar, where the names are intermediary ones
+            return KeyBindingHelper.registerKeyBinding(new KeyBinding("key.aero.clickgui", InputUtil.Type.KEYSYM,
+                    GLFW.GLFW_KEY_RIGHT_SHIFT, KeyBinding.Category.create(Identifier.of(MOD_ID, "main"))));
         } catch (Throwable ignored) {
         }
         try {
@@ -189,6 +183,20 @@ public class AeroClient implements ClientModInitializer {
     /** The menu key (Right Shift by default), for the Settings page. */
     public static KeyBinding menuKey() {
         return guiKey;
+    }
+
+    /** Whether the player's own menu key (a key or a mouse button) is held down. */
+    public static boolean menuKeyDown(MinecraftClient mc) {
+        if (guiKey == null || guiKey.isUnbound()) {
+            return false;
+        }
+        var key = KeyBindingHelper.getBoundKeyOf(guiKey);
+        long window = mc.getWindow().getHandle();
+        return switch (key.getCategory()) {
+            case KEYSYM -> GLFW.glfwGetKey(window, key.getCode()) == GLFW.GLFW_PRESS;
+            case MOUSE -> GLFW.glfwGetMouseButton(window, key.getCode()) == GLFW.GLFW_PRESS;
+            default -> false;
+        };
     }
 
     private static int externalConfigPoll;
