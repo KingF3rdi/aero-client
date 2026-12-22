@@ -444,7 +444,9 @@ public final class DevShot {
             p.setPitch(25);
             p.networkHandler.sendChatCommand("gamemode survival");
             p.networkHandler.sendChatCommand("time set noon");
-            p.networkHandler.sendChatCommand("summon villager ~ ~ ~2 {NoAI:1b}");
+            p.networkHandler.sendChatCommand("fill ~-5 ~-1 ~-3 ~5 ~-1 ~10 grass_block");
+            p.networkHandler.sendChatCommand("fill ~-5 ~ ~-3 ~5 ~6 ~10 air");
+            p.networkHandler.sendChatCommand("summon villager ~ ~ ~3 {NoAI:1b}");
             p.networkHandler.sendChatCommand("give @s ender_pearl 40");
             p.networkHandler.sendChatCommand("give @s diamond_sword[enchantments={sharpness:5}]");
         }, 60));
@@ -456,6 +458,7 @@ public final class DevShot {
             }
             c.hitSound = true;
             c.hitParticles = true;
+            c.particleLimiter = false;
             c.hitParticleType = "Hearts";
             c.lowHealth = true;
             c.smoothHotbar = true;
@@ -468,6 +471,7 @@ public final class DevShot {
             mc.player.getItemCooldownManager().set(new net.minecraft.item.ItemStack(net.minecraft.item.Items.ENDER_PEARL), 100);
             mc.player.setHealth(4f);
             mc.player.networkHandler.sendChatCommand("damage @s 14");
+            log(mc, "CHECK particles=" + mc.particleManager.getDebugString());
             log(mc, "CHECK reach=" + Extras.lastReach + " target=" + Extras.target());
         }, 6));
         STEPS.add(new Step("extra_hotbar_mid", () -> MinecraftClient.getInstance().player.getInventory().setSelectedSlot(8), 1));

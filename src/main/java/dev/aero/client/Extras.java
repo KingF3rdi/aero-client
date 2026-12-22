@@ -72,7 +72,7 @@ public final class Extras {
             };
             var r = player.getRandom();
             for (int i = 0; i < Math.min(40, c.hitParticleAmount); i++) {
-                mc.particleManager.addParticle(p, living.getParticleX(0.6), living.getRandomBodyY(), living.getParticleZ(0.6),
+                mc.particleManager.addParticle(p, living.getParticleX(1.1), living.getRandomBodyY(), living.getParticleZ(1.1),
                         (r.nextDouble() - 0.5) * 0.5, r.nextDouble() * 0.3, (r.nextDouble() - 0.5) * 0.5);
             }
         }
