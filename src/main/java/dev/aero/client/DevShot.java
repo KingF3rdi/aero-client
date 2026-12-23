@@ -85,6 +85,7 @@ public final class DevShot {
     private static int hurtSeen;
     private static int hostHits;
     private static boolean attacking;
+    private static boolean blankSent;
     private static FightRecap.Result seenCard;
 
     /** The host hits back every two seconds, and both sides count the hits that landed on them. */
@@ -97,6 +98,19 @@ public final class DevShot {
             mc.scheduleStop();
         }
         if (mc.player.isDead()) {
+            if (!blankSent) { // like a PvP server: blank names in the tab list, then a kill message that ends in a letter
+                blankSent = true;
+                var server = mc.getServer();
+                server.execute(() -> {
+                    var real = server.getPlayerManager().getPlayerList().get(0);
+                    var fake = new net.minecraft.server.network.ServerPlayerEntity(server, server.getOverworld(),
+                            new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), ""), net.minecraft.network.packet.c2s.common.SyncedClientOptions.createDefault());
+                    fake.networkHandler = real.networkHandler;
+                    server.getPlayerManager().sendToAll(new net.minecraft.network.packet.s2c.play.PlayerListS2CPacket(
+                            java.util.EnumSet.of(net.minecraft.network.packet.s2c.play.PlayerListS2CPacket.Action.ADD_PLAYER), List.of(fake)));
+                    server.getPlayerManager().broadcast(net.minecraft.text.Text.literal("You killed Steve"), false);
+                });
+            }
             mc.player.requestRespawn();
             return;
         }
@@ -330,6 +344,7 @@ public final class DevShot {
             c.shieldTweaks = true;
             c.shieldReady = c.shieldBlocking = c.shieldDisabled = false;
             c.totemCounter = true;
+            c.chatHeads = true;
             OptimizerMods.setEnabled("shieldfixes", false);
             mc.getSoundManager().registerListener((sound, set, range) -> {
                 String id = sound.getId().getPath();
@@ -377,7 +392,8 @@ public final class DevShot {
         });
         join("s_float", any, 20, mc -> cmd.accept(mc, "damage FOE 500"));
         join("s_pop2", any, 60, mc -> { log(mc, "CHECK after pop 2, floating name " + shieldState(mc)); cmd.accept(mc, "damage FOE 500"); });
-        join("s_dead", any, 30, mc -> log(mc, "CHECK after death " + shieldState(mc)));
+        join("s_dead", any, 30, mc -> log(mc, "CHECK after death " + shieldState(mc) + " | blank tab names="
+                + mc.getNetworkHandler().getPlayerList().stream().filter(e -> e.getProfile().name().isEmpty()).count()));
         join("s_end", any, 1, mc -> mc.scheduleStop());
     }
 

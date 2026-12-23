@@ -200,6 +200,9 @@ public final class ClientUsers {
     }
 
     public static int indexOfWord(String s, String word) {
+        if (word.isEmpty()) {
+            return -1; // servers fill the tab list with blank names; searching for one never ended
+        }
         int from = 0;
         while (true) {
             int i = s.indexOf(word, from);
