@@ -6,7 +6,6 @@ import com.google.gson.JsonParser;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
-import org.lwjgl.glfw.GLFW;
 
 import java.net.URI;
 import java.net.URLEncoder;
@@ -70,7 +69,7 @@ public final class ChatTranslate {
             toggleWasDown = false;
             return;
         }
-        boolean down = GLFW.glfwGetKey(mc.getWindow().getHandle(), c.chatTranslateToggleKey) == GLFW.GLFW_PRESS;
+        boolean down = Keys.down(mc, c.chatTranslateToggleKey);
         if (down && !toggleWasDown) {
             c.chatTranslate = !c.chatTranslate;
             c.save();

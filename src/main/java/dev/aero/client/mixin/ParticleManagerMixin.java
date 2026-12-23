@@ -13,15 +13,6 @@ public class ParticleManagerMixin {
     private static int spawned;
     private static long window;
 
-    /** The client handles the totem-pop status (35) itself and starts this emitter without ever calling
-     * Entity.handleStatus, so this is the one reliable place that fires exactly once per pop. */
-    @Inject(method = "addEmitter(Lnet/minecraft/entity/Entity;Lnet/minecraft/particle/ParticleEffect;I)V", at = @At("HEAD"), require = 0)
-    private void aero$totemPop(net.minecraft.entity.Entity entity, net.minecraft.particle.ParticleEffect effect, int maxAge, CallbackInfo ci) {
-        if (effect == net.minecraft.particle.ParticleTypes.TOTEM_OF_UNDYING && entity instanceof net.minecraft.entity.LivingEntity living) {
-            dev.aero.client.Visuals.onTotemPop(living);
-        }
-    }
-
     /** Remember which particle type is being spawned, so the filters below can go by its registry id. */
     @Inject(method = "addParticle(Lnet/minecraft/particle/ParticleEffect;DDDDDD)Lnet/minecraft/client/particle/Particle;", at = @At("HEAD"), require = 0)
     private void aero$typeStart(net.minecraft.particle.ParticleEffect effect, double x, double y, double z,

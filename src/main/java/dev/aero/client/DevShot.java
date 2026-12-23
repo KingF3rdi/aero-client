@@ -43,6 +43,22 @@ public final class DevShot {
                 buildBenchSteps();
             } else if (System.getProperty("aero.six") != null) {
                 buildSixSteps();
+            } else if (System.getProperty("aero.host") != null) {
+                six("host", 20 * 100, mc -> {
+                    mc.options.pauseOnLostFocus = false;
+                    AeroClient.CONFIG.fightRecap = true;
+                    mc.getServer().setOnlineMode(false);
+                    log(mc, "CHECK host open " + mc.getServer().openToLan(net.minecraft.world.GameMode.SURVIVAL, true, 25599));
+                });
+                ClientTickEvents.END_CLIENT_TICK.register(DevShot::hostTick);
+            } else if (System.getProperty("aero.join") != null) {
+                if ("shield".equals(System.getProperty("aero.join"))) {
+                    buildShieldSteps();
+                } else {
+                    buildJoinSteps();
+                }
+                ClientTickEvents.END_CLIENT_TICK.register(DevShot::joinTick);
+                return;
             } else if (System.getProperty("aero.keys") != null) {
                 buildKeySteps();
             } else if (System.getProperty("aero.extras") != null) {
@@ -58,6 +74,311 @@ public final class DevShot {
         } else if (System.getProperty("aero.shot") != null) {
             ClientTickEvents.END_CLIENT_TICK.register(DevShot::guiTick);
         }
+    }
+
+    // ---- two clients: -Daero.world=1 -Daero.host=1 opens a world to LAN, -Daero.world=1 -Daero.join=1 plays on it ----
+
+    private static final List<Object[]> JOIN = new ArrayList<>();
+    private static int joinAt;
+    private static int joinWait;
+    private static int joinTicks;
+    private static int hurtSeen;
+    private static int hostHits;
+    private static boolean attacking;
+    private static FightRecap.Result seenCard;
+
+    /** The host hits back every two seconds, and both sides count the hits that landed on them. */
+    private static void hostTick(MinecraftClient mc) {
+        if (mc.player == null) {
+            return;
+        }
+        countHurt(mc);
+        if (Files.exists(mc.runDirectory.toPath().resolve("stop"))) { // the other client is done
+            mc.scheduleStop();
+        }
+        if (mc.player.isDead()) {
+            mc.player.requestRespawn();
+            return;
+        }
+        boolean shield = mc.player.getMainHandStack().isOf(net.minecraft.item.Items.SHIELD);
+        mc.options.useKey.setPressed(shield);
+        if (shield && mc.currentScreen != null) {
+            mc.setScreen(null);
+        }
+        if (++joinTicks % 40 == 0 && !shield) {
+            for (var p : mc.world.getPlayers()) {
+                if (p != mc.player && p.distanceTo(mc.player) < 5 && !p.isDead() && hostHits > 0) {
+                    mc.interactionManager.attackEntity(mc.player, p);
+                }
+            }
+        }
+    }
+
+    private static void countHurt(MinecraftClient mc) {
+        if (mc.player.hurtTime > hurtSeen) {
+            hostHits++;
+        }
+        hurtSeen = mc.player.hurtTime;
+        var card = FightRecap.card(mc);
+        if (card != null && card != seenCard) {
+            seenCard = card;
+            log(mc, "CHECK card " + card.result() + " vs " + card.foe() + " hits=" + card.hits() + " taken=" + card.taken() + " combo=" + card.combo()
+                    + " reach=" + card.reach() + " pops own=" + card.ownPops() + " foe=" + card.foePops() + " sec=" + card.seconds() + " | hurt counted here=" + hostHits);
+        }
+    }
+
+    private static void join(String name, java.util.function.Predicate<MinecraftClient> ready, int settle, java.util.function.Consumer<MinecraftClient> run) {
+        JOIN.add(new Object[]{name, ready, settle, run});
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void joinTick(MinecraftClient mc) {
+        if (mc.player != null) {
+            countHurt(mc);
+            var foe = foe(mc);
+            if (attacking && foe != null && ++joinTicks % 14 == 0 && !foe.isDead()) {
+                mc.player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES, foe.getEyePos());
+                mc.interactionManager.attackEntity(mc.player, foe);
+                mc.player.swingHand(net.minecraft.util.Hand.MAIN_HAND);
+            }
+        }
+        if (joinAt >= JOIN.size()) {
+            mc.scheduleStop();
+            return;
+        }
+        Object[] step = JOIN.get(joinAt);
+        joinWait++;
+        if (joinWait > 700) {
+            log(mc, "CHECK FAIL timeout before " + step[0]);
+            mc.scheduleStop();
+            joinAt = JOIN.size();
+            return;
+        }
+        if (!((java.util.function.Predicate<MinecraftClient>) step[1]).test(mc)) {
+            step[2] = Math.max((int) step[2], 1);
+            return;
+        }
+        if ((int) step[2] > 0) {
+            step[2] = (int) step[2] - 1;
+            return;
+        }
+        if (joinAt > 0) {
+            shot(mc, "join_" + JOIN.get(joinAt - 1)[0]);
+        }
+        ((java.util.function.Consumer<MinecraftClient>) step[3]).accept(mc);
+        joinAt++;
+        joinWait = 0;
+    }
+
+    private static net.minecraft.client.network.AbstractClientPlayerEntity foe(MinecraftClient mc) {
+        return mc.world == null ? null : mc.world.getPlayers().stream().filter(p -> p != mc.player).findFirst().orElse(null);
+    }
+
+    private static void connect(MinecraftClient mc) {
+        net.minecraft.client.gui.screen.multiplayer.ConnectScreen.connect(new TitleScreen(), mc, net.minecraft.client.network.ServerAddress.parse("localhost:25599"),
+                new net.minecraft.client.network.ServerInfo("test", "localhost:25599", net.minecraft.client.network.ServerInfo.ServerType.OTHER), false, null);
+    }
+
+    private static void mouseKey(MinecraftClient mc, int button, boolean down) { // 4 or 5, as a real window message
+        long hwnd = org.lwjgl.glfw.GLFWNativeWin32.glfwGetWin32Window(mc.getWindow().getHandle());
+        org.lwjgl.system.windows.User32.PostMessage(hwnd, down ? 0x20B : 0x20C, (long) (button - 3) << 16, 0);
+    }
+
+    private static String setup() {
+        var c = AeroClient.CONFIG;
+        return "zoom=" + c.zoom + " cps=" + c.cpsHud + " preset=" + (c.fightPresets ? c.fightPreset : "Off") + " cape=" + c.equippedCape;
+    }
+
+    private static void openPage(MinecraftClient mc, int page) {
+        var gui = new dev.aero.client.ui.ClickGuiModern(null, false);
+        mc.setScreen(gui);
+        gui.debugTab(page, 0);
+    }
+
+    private static void buildJoinSteps() {
+        java.util.function.Predicate<MinecraftClient> title = mc -> mc.player == null && mc.getOverlay() == null && mc.currentScreen != null;
+        java.util.function.Predicate<MinecraftClient> game = mc -> mc.player != null && mc.world != null && mc.currentScreen == null && foe(mc) != null;
+        java.util.function.Predicate<MinecraftClient> any = mc -> true;
+        join("connect", title, 40, mc -> {
+            var c = AeroClient.CONFIG;
+            mc.getWindow().setWindowedSize(1600, 900);
+            mc.options.pauseOnLostFocus = false;
+            c.zoom = true;
+            c.cpsHud = false;
+            c.fightPresets = false;
+            c.fightRecap = true;
+            c.targetHud = true;
+            c.equippedCape = "none";
+            c.saveAsProfile("Aero Test");
+            c.zoom = false; // the normal setup differs from the profile here
+            c.save();
+            log(mc, "CHECK normal " + setup());
+            connect(mc);
+        });
+        join("profiles", game, 60, mc -> openPage(mc, 5));
+        join("picked", any, 20, mc -> clickAt(mc, 500, 330)); // the first saved profile
+        join("changed", any, 20, mc -> {
+            log(mc, "CHECK picked on " + ServerProfiles.server() + " " + setup());
+            var c = AeroClient.CONFIG;
+            c.cpsHud = true; // a change made on the server
+            c.equippedCape = "frost"; // belongs to the player
+            dev.aero.client.module.FightPresets.next(c, AeroClient.MODULES.all);
+            c.save();
+        });
+        join("left", any, 20, mc -> mc.setScreen(new net.minecraft.client.gui.screen.GameMenuScreen(true)));
+        join("left2", any, 10, mc -> { // the real Disconnect button
+            for (var w : net.fabricmc.fabric.api.client.screen.v1.Screens.getButtons(mc.currentScreen)) {
+                if (w.getMessage().getString().equals(net.minecraft.text.Text.translatable("menu.disconnect").getString())) {
+                    ((net.minecraft.client.gui.widget.PressableWidget) w).onPress(new net.minecraft.client.input.MouseInput(0, 0));
+                    return;
+                }
+            }
+            log(mc, "CHECK FAIL no disconnect button");
+        });
+        join("again", title, 40, mc -> {
+            log(mc, "CHECK left " + setup() + " | profile keeps cps=" + dev.aero.client.config.ClientConfig.loadProfile("Aero Test").cpsHud);
+            connect(mc);
+        });
+        join("back", game, 12, mc -> log(mc, "CHECK joined again " + setup()));
+        join("mouse_wait", any, 10, mc -> openPage(mc, 6));
+        join("keys", any, 20, mc -> { // zoom to mouse 4, freelook to the same, the menu to mouse 5
+            var all = AeroClient.MODULES.all;
+            AeroClient.CONFIG.freelook = true;
+            ((dev.aero.client.ui.ClickGuiScreenLegacy) mc.currentScreen).debugKey("Zoom/Zoom key");
+            mouseKey(mc, 4, true);
+            mouseKey(mc, 4, false);
+        });
+        join("keys2", any, 10, mc -> {
+            ((dev.aero.client.ui.ClickGuiScreenLegacy) mc.currentScreen).debugKey("Freelook/Freelook key");
+            mouseKey(mc, 4, true);
+            mouseKey(mc, 4, false);
+        });
+        join("keys3", any, 10, mc -> {
+            ((dev.aero.client.ui.ClickGuiScreenLegacy) mc.currentScreen).debugKey("menu");
+            mouseKey(mc, 5, true);
+            mouseKey(mc, 5, false);
+        });
+        join("clash", any, 10, mc -> {
+            var c = AeroClient.CONFIG;
+            log(mc, "CHECK keys zoom=" + Keys.label(c.zoomKey) + " freelook=" + Keys.label(c.freelookKey) + " menu=" + Keys.label(AeroClient.menuKeyCode()));
+        });
+        join("closed", any, 10, mc -> {
+            AeroClient.CONFIG.freelook = false;
+            mc.setScreen(null);
+            mouseKey(mc, 4, true);
+        });
+        join("zoomed", any, 20, mc -> {
+            log(mc, "CHECK mouse 4 zooms " + Visuals.zooming());
+            mouseKey(mc, 4, false);
+            mouseKey(mc, 5, true);
+        });
+        join("opened", any, 10, mc -> {
+            log(mc, "CHECK mouse 5 opens " + (mc.currentScreen == null ? "nothing" : mc.currentScreen.getClass().getSimpleName()));
+            mouseKey(mc, 5, false);
+            AeroClient.setMenuKey(org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_SHIFT);
+            mc.setScreen(null);
+        });
+        join("ready", game, 10, mc -> {
+            var n = mc.player.networkHandler;
+            String foe = foe(mc).getName().getString();
+            n.sendChatCommand("gamemode survival @a");
+            n.sendChatCommand("time set noon");
+            n.sendChatCommand("tp @s " + foe);
+            n.sendChatCommand("execute at " + foe + " run fill ~-3 ~-1 ~-3 ~3 ~3 ~3 glass hollow"); // nobody gets knocked away
+            n.sendChatCommand("item replace entity " + foe + " weapon.offhand with totem_of_undying");
+            n.sendChatCommand("item replace entity @s hotbar.0 with iron_sword");
+            n.sendChatCommand("effect give @s resistance 60 1 true");
+            n.sendChatCommand("execute at " + foe + " run tp @s ~2 ~ ~");
+            mc.player.getInventory().setSelectedSlot(0);
+        });
+        join("fight", any, 30, mc -> attacking = true);
+        join("mid", any, 45, mc -> { });
+        join("card", mc -> seenCard != null, 8, mc -> attacking = false);
+        join("card_gone", any, 200, mc -> log(mc, "CHECK card gone " + (FightRecap.card(mc) == null)));
+        join("end", any, 1, mc -> mc.scheduleStop());
+    }
+
+    private static final int[] SHIELD_SOUNDS = new int[2];
+
+    private static String shieldState(MinecraftClient mc) {
+        var f = foe(mc);
+        String s = f == null ? "no foe" : "using=" + f.isUsingItem() + " active=" + f.getActiveItem() + " blocking=" + f.isBlocking()
+                + " red=" + Visuals.shieldDisabled(f) + " pops=" + Visuals.totemPopsFor(f.getUuid());
+        s += " | sounds block=" + SHIELD_SOUNDS[0] + " break=" + SHIELD_SOUNDS[1];
+        SHIELD_SOUNDS[0] = SHIELD_SOUNDS[1] = 0;
+        return s;
+    }
+
+    private static void hitFoe(MinecraftClient mc) {
+        var f = foe(mc);
+        mc.player.lookAt(net.minecraft.command.argument.EntityAnchorArgumentType.EntityAnchor.EYES, f.getEyePos());
+        mc.interactionManager.attackEntity(mc.player, f);
+        mc.player.swingHand(net.minecraft.util.Hand.MAIN_HAND);
+    }
+
+    /** -Daero.join=shield: the host holds a shield up; blocking pose, sounds, disabled color and totem pops as the other player sees them. */
+    private static void buildShieldSteps() {
+        java.util.function.Predicate<MinecraftClient> title = mc -> mc.player == null && mc.getOverlay() == null && mc.currentScreen != null;
+        java.util.function.Predicate<MinecraftClient> game = mc -> mc.player != null && mc.world != null && mc.currentScreen == null && foe(mc) != null;
+        java.util.function.Predicate<MinecraftClient> any = mc -> true;
+        String[] foe = new String[1];
+        java.util.function.BiConsumer<MinecraftClient, String> cmd = (mc, s) -> mc.player.networkHandler.sendChatCommand(s.replace("FOE", foe[0]));
+        join("s_connect", title, 40, mc -> {
+            var c = AeroClient.CONFIG;
+            mc.getWindow().setWindowedSize(1600, 900);
+            mc.options.pauseOnLostFocus = false;
+            c.shieldTweaks = true;
+            c.shieldReady = c.shieldBlocking = c.shieldDisabled = false;
+            c.totemCounter = true;
+            OptimizerMods.setEnabled("shieldfixes", false);
+            mc.getSoundManager().registerListener((sound, set, range) -> {
+                String id = sound.getId().getPath();
+                if (id.startsWith("item.shield.b")) {
+                    SHIELD_SOUNDS[id.endsWith("break") ? 1 : 0]++;
+                }
+            });
+            connect(mc);
+        });
+        join("s_arena", game, 40, mc -> {
+            foe[0] = foe(mc).getName().getString();
+            cmd.accept(mc, "gamemode survival @a");
+            cmd.accept(mc, "time set noon");
+            cmd.accept(mc, "execute at FOE run fill ~-4 ~-1 ~-4 ~4 ~4 ~4 glass hollow");
+            cmd.accept(mc, "effect give @a resistance 90 1 true");
+            cmd.accept(mc, "item replace entity FOE weapon.mainhand with shield");
+            cmd.accept(mc, "item replace entity FOE weapon.offhand with totem_of_undying");
+            cmd.accept(mc, "item replace entity @s hotbar.0 with iron_sword");
+            cmd.accept(mc, "item replace entity @s hotbar.1 with iron_axe");
+            cmd.accept(mc, "execute as FOE at @s run tp @s ~ ~ ~ 0 0");
+            cmd.accept(mc, "execute at FOE run tp @s ~ ~ ~2.5 180 0");
+            mc.player.getInventory().setSelectedSlot(0);
+        });
+        join("s_off_hit", any, 40, mc -> { log(mc, "CHECK off, before hit " + shieldState(mc)); hitFoe(mc); });
+        join("s_off_after", any, 25, mc -> { log(mc, "CHECK off, after hit " + shieldState(mc)); cmd.accept(mc, "gamemode creative @s"); cmd.accept(mc, "tp @s ~400 ~60 ~"); });
+        join("s_away", any, 40, mc -> { log(mc, "CHECK away " + shieldState(mc)); cmd.accept(mc, "gamemode survival @s"); cmd.accept(mc, "execute at FOE run tp @s ~ ~ ~2.5 180 0"); });
+        join("s_off_back", game, 40, mc -> { log(mc, "CHECK off, back in range " + shieldState(mc)); OptimizerMods.setEnabled("shieldfixes", true); });
+        join("s_on_back", any, 10, mc -> { log(mc, "CHECK on, back in range " + shieldState(mc)); hitFoe(mc); });
+        join("s_on_hit", any, 25, mc -> { log(mc, "CHECK on, after hit 1 " + shieldState(mc)); hitFoe(mc); });
+        join("s_on_hit2", any, 25, mc -> {
+            log(mc, "CHECK on, after hit 2 " + shieldState(mc));
+            AeroClient.CONFIG.shieldDisabled = true;
+            mc.player.getInventory().setSelectedSlot(1);
+        });
+        join("s_axe", any, 30, mc -> hitFoe(mc));
+        join("s_red", any, 15, mc -> { log(mc, "CHECK on, after axe " + shieldState(mc)); cmd.accept(mc, "damage FOE 500"); });
+        join("s_pop1", any, 60, mc -> {
+            log(mc, "CHECK after pop " + shieldState(mc));
+            cmd.accept(mc, "item replace entity FOE weapon.offhand with totem_of_undying");
+            cmd.accept(mc, "team add hidden");
+            cmd.accept(mc, "team modify hidden nametagVisibility never");
+            cmd.accept(mc, "team join hidden FOE");
+            cmd.accept(mc, "execute at FOE run summon text_display ~ ~ ~ {text:'FOE',billboard:'center',Tags:['nt'],transformation:{translation:[0f,0.3f,0f],scale:[1f,1f,1f],left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f]}}");
+            cmd.accept(mc, "ride @e[tag=nt,limit=1] mount FOE");
+        });
+        join("s_float", any, 20, mc -> cmd.accept(mc, "damage FOE 500"));
+        join("s_pop2", any, 60, mc -> { log(mc, "CHECK after pop 2, floating name " + shieldState(mc)); cmd.accept(mc, "damage FOE 500"); });
+        join("s_dead", any, 30, mc -> log(mc, "CHECK after death " + shieldState(mc)));
+        join("s_end", any, 1, mc -> mc.scheduleStop());
     }
 
     private static void log(MinecraftClient mc, String msg) {

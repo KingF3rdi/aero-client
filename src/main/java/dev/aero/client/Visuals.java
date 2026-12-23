@@ -6,7 +6,6 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.Map;
 
@@ -206,7 +205,7 @@ public final class Visuals {
             zoomHeldPrev = false;
             return;
         }
-        boolean held = zoomKeyDown(mc, c);
+        boolean held = Keys.down(mc, c.zoomKey);
         if (c.zoomToggle) {
             if (held && !zoomHeldPrev) {
                 zoomLatched = !zoomLatched;
@@ -215,15 +214,6 @@ public final class Visuals {
             zoomLatched = false;
         }
         zoomHeldPrev = held;
-    }
-
-    private static boolean zoomKeyDown(MinecraftClient mc, ClientConfig c) {
-        try {
-            long handle = mc.getWindow().getHandle();
-            return c.zoomKey > 0 && GLFW.glfwGetKey(handle, c.zoomKey) == GLFW.GLFW_PRESS;
-        } catch (Throwable ignored) {
-            return false;
-        }
     }
 
     public static boolean zooming() {
@@ -235,7 +225,7 @@ public final class Visuals {
         if (c.zoomToggle) {
             return zoomLatched;
         }
-        return zoomKeyDown(mc, c);
+        return Keys.down(mc, c.zoomKey);
     }
 
     private static float zoomProgress; // 0 = normal view, 1 = fully zoomed
@@ -637,7 +627,7 @@ public final class Visuals {
             return null;
         }
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (!c.shieldTweaks) {
+        if (!OptimizerMods.shieldStatus()) {
             return null;
         }
         if (c.shieldOwnOnly && mc.player != null && holder != mc.player) {
@@ -790,6 +780,72 @@ public final class Visuals {
         }
         TOTEM_POPS.merge(entity.getUuid(), 1, Integer::sum);
         WorldOverlayRenderer.onPop(entity);
+        FightRecap.onPop(entity);
+    }
+
+    private static net.minecraft.world.World popWorld;
+
+    /** The count belongs to one life: it starts over when the player dies or you change worlds. */
+    static void tickTotemPops(MinecraftClient mc) {
+        if (mc.world != popWorld) {
+            popWorld = mc.world;
+            TOTEM_POPS.clear();
+        }
+        if (mc.world != null && !TOTEM_POPS.isEmpty()) {
+            for (PlayerEntity p : mc.world.getPlayers()) {
+                if (p.isDead()) {
+                    TOTEM_POPS.remove(p.getUuid());
+                }
+            }
+        }
+    }
+
+    public static void forgetPops(net.minecraft.entity.LivingEntity dead) {
+        TOTEM_POPS.remove(dead.getUuid());
+    }
+
+    /** Totem and count to put behind a player's name, or null without pops. */
+    public static net.minecraft.text.Text popsTag(java.util.UUID player) {
+        ClientConfig c = cfg();
+        int pops = totemPopsFor(player);
+        if (pops == 0 || c == null || !c.totemPopsOnNametag || !OptimizerMods.enabled("totemcounter")) {
+            return null;
+        }
+        int col = pops >= 3 ? c.totemColBad : pops == 2 ? c.totemColWarn : c.totemColGood;
+        return net.minecraft.text.Text.literal(" ").append(Icons.totem()).append(net.minecraft.text.Text.literal(" " + pops)
+                .setStyle(net.minecraft.text.Style.EMPTY.withColor(col & 0xFFFFFF).withBold(true)));
+    }
+
+    /** The lines of a floating text; the one that names a player right below it gets their totem pops. */
+    public static net.minecraft.entity.decoration.DisplayEntity.TextDisplayEntity.TextLines withPops(Entity display,
+            net.minecraft.entity.decoration.DisplayEntity.TextDisplayEntity.TextLines text) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (text == null || TOTEM_POPS.isEmpty() || mc.world == null) {
+            return text;
+        }
+        for (PlayerEntity p : mc.world.getPlayers()) {
+            var tag = p == display.getVehicle() || p.squaredDistanceTo(display) < 16 ? popsTag(p.getUuid()) : null;
+            if (tag == null) {
+                continue;
+            }
+            for (int i = 0; i < text.lines().size(); i++) {
+                var line = text.lines().get(i);
+                StringBuilder plain = new StringBuilder();
+                line.contents().accept((at, style, cp) -> {
+                    plain.appendCodePoint(cp);
+                    return true;
+                });
+                if (dev.aero.client.social.ClientUsers.indexOfWord(plain.toString(), p.getName().getString()) < 0) {
+                    continue;
+                }
+                var lines = new java.util.ArrayList<>(text.lines());
+                int w = line.width() + mc.textRenderer.getWidth(tag);
+                lines.set(i, new net.minecraft.entity.decoration.DisplayEntity.TextDisplayEntity.TextLine(
+                        net.minecraft.text.OrderedText.concat(line.contents(), tag.asOrderedText()), w));
+                return new net.minecraft.entity.decoration.DisplayEntity.TextDisplayEntity.TextLines(lines, Math.max(text.width(), w));
+            }
+        }
+        return text;
     }
 
     public static void resetTotemPops() {
@@ -829,15 +885,7 @@ public final class Visuals {
         if (module == null) {
             return false;
         }
-        int key = module.style().toggleKey;
-        if (key < 0) {
-            return false;
-        }
-        try {
-            return GLFW.glfwGetKey(mc.getWindow().getHandle(), key) == GLFW.GLFW_PRESS;
-        } catch (Throwable ignored) {
-            return false;
-        }
+        return Keys.down(mc, module.style().toggleKey);
     }
 
     private static final Map<String, String> TIER_CACHE = new java.util.concurrent.ConcurrentHashMap<>();

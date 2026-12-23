@@ -101,6 +101,11 @@ public class Module {
         return this;
     }
 
+    public Module keyboardOnlyLast() {
+        settings.get(settings.size() - 1).keyboardOnly = true;
+        return this;
+    }
+
     public Module nestLast(String parent) {
         if (!settings.isEmpty()) {
             settings.get(settings.size() - 1).nestUnder = parent;
@@ -151,6 +156,8 @@ public class Module {
         public String nestUnder;
         /** Nested setting shown while its parent switch is off instead of on. */
         public boolean showWhenOff;
+        /** A key that only works while typing, so a mouse button makes no sense. */
+        public boolean keyboardOnly;
         public boolean group;
         public Runnable action;
         public String actionLabel;

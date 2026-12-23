@@ -123,11 +123,9 @@ public class PlayerEntityRendererMixin {
 
         if (cfg.totemPopsOnNametag) {
             try {
-                int pops = Visuals.totemPopsFor(player.getUuid());
-                if (pops > 0) {
-                    int col = pops >= 3 ? cfg.totemColBad : pops == 2 ? cfg.totemColWarn : cfg.totemColGood;
-                    result = result.copy().append(Text.literal(" ")).append(Icons.totem())
-                            .append(Text.literal(" " + pops).setStyle(Style.EMPTY.withColor(col & 0xFFFFFF).withBold(true)));
+                Text pops = Visuals.popsTag(player.getUuid());
+                if (pops != null) {
+                    result = result.copy().append(pops);
                     changed = true;
                 }
             } catch (Throwable ignored) {

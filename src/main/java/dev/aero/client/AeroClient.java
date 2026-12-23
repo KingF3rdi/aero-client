@@ -34,6 +34,7 @@ public class AeroClient implements ClientModInitializer {
      * GUI would keep toggling the old, now-orphaned config while everything else reads the new one.
      */
     public static void switchConfig(ClientConfig config) {
+        config.renderDistancePrev = CONFIG.renderDistancePrev; // Minecraft's own value, not part of a setup
         CONFIG = config;
         MODULES = new Modules();
         CONFIG.save();
@@ -47,6 +48,7 @@ public class AeroClient implements ClientModInitializer {
     public void onInitializeClient() {
         CONFIG = ClientConfig.load();
         MODULES = new Modules();
+        ServerProfiles.register();
         AccountManager.load();
         FriendStore.load();
         guiKey = registerMenuKey();
@@ -180,23 +182,27 @@ public class AeroClient implements ClientModInitializer {
         }
     }
 
-    /** The menu key (Right Shift by default), for the Settings page. */
+    /** The menu key binding (Right Shift by default). */
     public static KeyBinding menuKey() {
         return guiKey;
     }
 
+    /** The menu key in Aero's numbers (see Keys), -1 for none. */
+    public static int menuKeyCode() {
+        return guiKey == null ? -1 : Keys.of(guiKey);
+    }
+
+    public static void setMenuKey(int key) {
+        if (guiKey != null) {
+            guiKey.setBoundKey(Keys.toMinecraft(key));
+            KeyBinding.updateKeysByCode();
+            MinecraftClient.getInstance().options.write();
+        }
+    }
+
     /** Whether the player's own menu key (a key or a mouse button) is held down. */
     public static boolean menuKeyDown(MinecraftClient mc) {
-        if (guiKey == null || guiKey.isUnbound()) {
-            return false;
-        }
-        var key = KeyBindingHelper.getBoundKeyOf(guiKey);
-        long window = mc.getWindow().getHandle();
-        return switch (key.getCategory()) {
-            case KEYSYM -> GLFW.glfwGetKey(window, key.getCode()) == GLFW.GLFW_PRESS;
-            case MOUSE -> GLFW.glfwGetMouseButton(window, key.getCode()) == GLFW.GLFW_PRESS;
-            default -> false;
-        };
+        return Keys.down(mc, menuKeyCode());
     }
 
     private static int externalConfigPoll;
@@ -239,6 +245,10 @@ public class AeroClient implements ClientModInitializer {
             dev.aero.client.Visuals.tickAutoText(client);
             SaturationFx.tick(client);
             Extras.tick(client);
+            ServerProfiles.tick();
+            FightRecap.tick(client);
+            ShieldFixes.tick(client);
+            dev.aero.client.Visuals.tickTotemPops(client);
             DynamicLights.tick(client);
             DiscordRpc.tick();
         } catch (Throwable ignored) {
@@ -273,7 +283,7 @@ public class AeroClient implements ClientModInitializer {
             totemResetWasDown = false;
             return;
         }
-        boolean down = GLFW.glfwGetKey(client.getWindow().getHandle(), CONFIG.totemResetKey) == GLFW.GLFW_PRESS;
+        boolean down = Keys.down(client, CONFIG.totemResetKey);
         if (down && !totemResetWasDown) {
             dev.aero.client.Visuals.resetTotemPops();
         }
@@ -285,18 +295,12 @@ public class AeroClient implements ClientModInitializer {
         if (MODULES == null || client.currentScreen != null || client.getWindow() == null) {
             return;
         }
-        long handle = client.getWindow().getHandle();
         for (dev.aero.client.module.Module module : MODULES.all) {
             int key = module.style().toggleKey;
             if (key < 0) {
                 continue;
             }
-            boolean down;
-            try {
-                down = GLFW.glfwGetKey(handle, key) == GLFW.GLFW_PRESS;
-            } catch (Throwable ignored) {
-                continue;
-            }
+            boolean down = Keys.down(client, key);
             boolean was = Boolean.TRUE.equals(moduleKeyWasDown.get(module.name));
             if (down && !was) {
                 if ("Screenshot".equals(module.name)) {

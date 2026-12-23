@@ -2,6 +2,7 @@ package dev.aero.client.hud;
 
 import dev.aero.client.AeroClient;
 import dev.aero.client.Extras;
+import dev.aero.client.FightRecap;
 import dev.aero.client.config.ClientConfig;
 import dev.aero.client.ui.FillBatch;
 import dev.aero.client.ui.UiDraw;
@@ -25,6 +26,7 @@ public final class ExtraHud {
     private static final int CARD = 0x9912101A;
 
     static final int LYRICS_W = 240;
+    static final int RECAP_W = 156;
 
     private ExtraHud() {}
 
@@ -37,6 +39,7 @@ public final class ExtraHud {
         DIRECTION("Direction HUD", -80, 6, c -> c.directionHud, (c, v) -> c.directionHud = v),
         ITEMS("Item Counter", -150, -22, c -> c.itemCounter, (c, v) -> c.itemCounter = v),
         FRAMES("Frame Monitor", -200, 30, c -> c.frameMonitor, (c, v) -> c.frameMonitor = v),
+        RECAP("Fight Recap", -RECAP_W / 2, 40, c -> c.fightRecap, (c, v) -> c.fightRecap = v),
         LYRICS("Lyrics", -LYRICS_W / 2, -92, c -> c.lyrics, (c, v) -> c.lyrics = v);
 
         public final String label;
@@ -100,6 +103,7 @@ public final class ExtraHud {
                 case ITEMS -> items(g, mc, x, y);
                 case FRAMES -> frames(g, mc, x, y);
                 case LYRICS -> lyrics(g, mc, c, x, y);
+                case RECAP -> recap(g, mc, x, y);
             }
         }
         if (c.afkScreen && mc.currentScreen == null) {
@@ -121,23 +125,46 @@ public final class ExtraHud {
         boolean player = e instanceof AbstractClientPlayerEntity;
         String name = e.getName().getString();
         int left = player ? 32 : 8;
-        int w = Math.max(110, left + mc.textRenderer.getWidth(name) + 8);
+        int w = Math.max(120, left + mc.textRenderer.getWidth(name) + 8);
         UiDraw.roundRect(g, x, y, w, 32, 6, 0xC012101A);
         if (e instanceof AbstractClientPlayerEntity p) {
             PlayerSkinDrawer.draw(g, p.getSkin(), x + 5, y + 5, 22);
         }
-        g.drawText(mc.textRenderer, name, x + left, y + 5, TEXT, true);
-        float max = Math.max(1f, e.getMaxHealth());
-        float hp = Math.max(0f, e.getHealth());
-        float t = Math.min(1f, hp / max);
-        int col = t > 0.5f ? 0xFF55D66B : t > 0.25f ? 0xFFFFB03A : 0xFFFF5555;
-        String line = String.format(Locale.ROOT, "%.1f ❤", (hp + e.getAbsorptionAmount()) / 2f);
-        g.drawText(mc.textRenderer, line, x + left, y + 15, col, true);
-        String dist = String.format(Locale.ROOT, "%.1fm", mc.player.distanceTo(e));
-        g.drawText(mc.textRenderer, dist, x + w - 6 - mc.textRenderer.getWidth(dist), y + 15, MUTED, true);
-        int bw = w - left - 6;
-        g.fill(x + left, y + 26, x + left + bw, y + 28, 0x40FFFFFF);
-        g.fill(x + left, y + 26, x + left + Math.round(bw * t), y + 28, col);
+        // never the target's health: that is an unfair advantage and counts as a cheat
+        g.drawText(mc.textRenderer, name, x + left, y + 7, TEXT, true);
+        g.drawText(mc.textRenderer, String.format(Locale.ROOT, "%.1f blocks away", mc.player.distanceTo(e)), x + left, y + 18, MUTED, true);
+    }
+
+    private static void recap(DrawContext g, MinecraftClient mc, int x, int y) {
+        FightRecap.Result r = FightRecap.card(mc);
+        if (r == null) {
+            return;
+        }
+        UiDraw.fade = FightRecap.alpha();
+        try {
+            int color = r.result().equals("Won") ? 0xFF55D66B : r.result().equals("Lost") ? 0xFFFF5555 : UiDraw.accent();
+            UiDraw.roundRect(g, x, y, RECAP_W, 96, 6, 0xD012101A);
+            UiDraw.roundRect(g, x + 6, y + 27, RECAP_W - 12, 1, 0, 0x30FFFFFF);
+            int left = 8;
+            if (r.skin() != null) {
+                PlayerSkinDrawer.draw(g, r.skin(), x + 6, y + 5, 18, UiDraw.fa(0xFFFFFFFF));
+                left = 30;
+            }
+            g.drawText(mc.textRenderer, r.result(), x + left, y + 5, UiDraw.fa(color), true);
+            g.drawText(mc.textRenderer, mc.textRenderer.trimToWidth("vs " + r.foe(), RECAP_W - left - 6), x + left, y + 15, UiDraw.fa(TEXT), true);
+            String time = r.seconds() / 60 + ":" + String.format("%02d", r.seconds() % 60);
+            g.drawText(mc.textRenderer, time, x + RECAP_W - 8 - mc.textRenderer.getWidth(time), y + 5, UiDraw.fa(MUTED), true);
+            String[][] rows = {{"Hits you / them", r.hits() + " / " + r.taken()}, {"Longest combo", String.valueOf(r.combo())},
+                    {"Average reach", r.reach() == 0 ? "-" : String.format(Locale.ROOT, "%.2f", r.reach())},
+                    {"Totems you / them", r.ownPops() + " / " + r.foePops()}};
+            for (int i = 0; i < rows.length; i++) {
+                int ry = y + 34 + i * 15;
+                g.drawText(mc.textRenderer, rows[i][0], x + 8, ry, UiDraw.fa(MUTED), true);
+                g.drawText(mc.textRenderer, rows[i][1], x + RECAP_W - 8 - mc.textRenderer.getWidth(rows[i][1]), ry, UiDraw.fa(TEXT), true);
+            }
+        } finally {
+            UiDraw.fade = 1f;
+        }
     }
 
     private static void lyrics(DrawContext g, MinecraftClient mc, ClientConfig c, int x, int y) {

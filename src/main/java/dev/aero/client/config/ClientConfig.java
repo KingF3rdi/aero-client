@@ -432,6 +432,11 @@ public class ClientConfig {
     public boolean cooldownHud = false;
     public boolean reachHud = false;
     public boolean killstreakHud = false;
+    public boolean fightRecap = true;
+    public boolean recapPlayersOnly = true;
+    public int recapSeconds = 8;
+    public int recapEndSeconds = 10;
+    public int recapKey = -1;
     public boolean directionHud = false;
     public boolean itemCounter = false;
     public boolean frameMonitor = false;
@@ -781,19 +786,7 @@ public class ClientConfig {
         if (cfg == null) {
             return null;
         }
-        cfg.apiBase = apiBase;
-        cfg.shareProfile = shareProfile;
-        cfg.discordClientId = discordClientId;
-        cfg.discordRpc = discordRpc;
-        cfg.equippedCape = equippedCape;
-        cfg.equippedWings = equippedWings;
-        cfg.equippedHead = equippedHead;
-        cfg.equippedTrail = equippedTrail;
-        cfg.equippedPet = equippedPet;
-        cfg.equippedEmote = equippedEmote;
-        cfg.equippedBadge = equippedBadge;
-        cfg.equippedKillEffect = equippedKillEffect;
-        cfg.equippedMace = equippedMace;
+        cfg.takePersonal(this);
         cfg.commandKeys = commandKeys;
         cfg.cmdKey1 = cmdKey1;
         cfg.cmdKey2 = cmdKey2;
@@ -810,7 +803,6 @@ public class ClientConfig {
         if (cfg.hudPos == null) {
             cfg.hudPos = new HashMap<>();
         }
-        cfg.cosmeticVariant = cosmeticVariant;
         if (cfg.moduleStyles == null) {
             cfg.moduleStyles = new HashMap<>();
         }
@@ -824,9 +816,33 @@ public class ClientConfig {
         return cfg;
     }
 
+    /** Takes over what belongs to the player and this install, whichever setup is loaded. */
+    public void takePersonal(ClientConfig from) {
+        apiBase = from.apiBase;
+        shareProfile = from.shareProfile;
+        discordClientId = from.discordClientId;
+        discordRpc = from.discordRpc;
+        equippedCape = from.equippedCape;
+        equippedWings = from.equippedWings;
+        equippedHead = from.equippedHead;
+        equippedTrail = from.equippedTrail;
+        equippedPet = from.equippedPet;
+        equippedEmote = from.equippedEmote;
+        equippedTag = from.equippedTag;
+        equippedBadge = from.equippedBadge;
+        equippedKillEffect = from.equippedKillEffect;
+        equippedMace = from.equippedMace;
+        cosmeticVariant = from.cosmeticVariant;
+        conflictsIgnored = from.conflictsIgnored;
+    }
+
     public static ClientConfig loadProfile(String name) {
+        return read(profilesDir().resolve(name + ".json"));
+    }
+
+    /** A saved setup from its file, or null when it is missing or broken. */
+    public static ClientConfig read(Path file) {
         try {
-            Path file = profilesDir().resolve(name + ".json");
             if (Files.isRegularFile(file)) {
                 ClientConfig cfg = GSON.fromJson(Files.readString(file), ClientConfig.class);
                 if (cfg != null) {

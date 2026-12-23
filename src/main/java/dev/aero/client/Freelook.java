@@ -3,7 +3,6 @@ package dev.aero.client;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.Perspective;
 import net.minecraft.util.math.MathHelper;
-import org.lwjgl.glfw.GLFW;
 
 /**
  * Freelook (like the Perspective mod): while the key is held (or toggled) the camera orbits your character
@@ -33,8 +32,7 @@ public final class Freelook {
     public static void tick(MinecraftClient mc) {
         var c = AeroClient.CONFIG;
         boolean enabled = c != null && c.freelook && mc.player != null && mc.getWindow() != null;
-        boolean down = enabled && mc.currentScreen == null && c.freelookKey >= 0
-                && GLFW.glfwGetKey(mc.getWindow().getHandle(), c.freelookKey) == GLFW.GLFW_PRESS;
+        boolean down = enabled && mc.currentScreen == null && Keys.down(mc, c.freelookKey);
         boolean want;
         if (!enabled) {
             want = false;

@@ -35,7 +35,7 @@ public final class FightPresets {
     }
 
     /** Switches off what the last preset switched on, then (when the module is on) applies the chosen one. */
-    static void apply(ClientConfig c, List<Module> all) {
+    public static void apply(ClientConfig c, List<Module> all) {
         List<String> on = c.fightOn == null ? List.of() : c.fightOn;
         for (Module m : all) {
             if (on.contains(m.name) && m.enabled()) {

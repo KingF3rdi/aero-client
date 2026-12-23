@@ -1,6 +1,7 @@
 package dev.aero.client.ui;
 
 import dev.aero.client.AeroClient;
+import dev.aero.client.Keys;
 import dev.aero.client.ModUpdater;
 import dev.aero.client.auth.AccountManager;
 import dev.aero.client.auth.SavedAccount;
@@ -55,6 +56,7 @@ public class ClickGuiScreenLegacy extends Screen {
     private static final int DESIGN = 3;
     private static final int SETTINGS = 4;
     private static final int PROFILES = 5;
+    private static final int KEYS = 6;
     /** Sidebar entry that opens the HUD layout screen instead of a page. */
     private static final int HUD_EDITOR = -1;
 
@@ -66,6 +68,7 @@ public class ClickGuiScreenLegacy extends Screen {
             new Nav("HUD Editor", "hud", HUD_EDITOR, false),
             new Nav("Design", "sliders", DESIGN, false),
             new Nav("Settings", "gear", SETTINGS, false),
+            new Nav("Keys", "key", KEYS, false),
             new Nav("Friends", "friends", FRIENDS, false),
             new Nav("Wardrobe", "wardrobe", WARDROBE, false),
             new Nav("Store", "store", WARDROBE, true),
@@ -98,6 +101,7 @@ public class ClickGuiScreenLegacy extends Screen {
     private final ShopPanel shop = new ShopPanel();
     private final SettingsPanel settingsPage = new SettingsPanel(false);
     private final SettingsPanel designPage = new SettingsPanel(true);
+    private final KeysPanel keysPage = new KeysPanel();
     private ProfilesPanel profiles;
 
     private int page = lastPage;
@@ -219,6 +223,11 @@ public class ClickGuiScreenLegacy extends Screen {
             storeTab = sub >= 100 ? sub - 100 : 0;
             wardrobe.debugTab(sub >= 100 ? 0 : sub);
         }
+    }
+
+    /** Starts setting a key on the Keys page, as a click on its button does. */
+    public void debugKey(String id) {
+        keysPage.wait(id);
     }
 
     public void debugWardrobeYaw(float y) {
@@ -467,6 +476,7 @@ public class ClickGuiScreenLegacy extends Screen {
             case DESIGN -> designPage.render(c, mx, my, x, y, contentW(), contentH(), easeK);
             case SETTINGS -> settingsPage.render(c, mx, my, x, y, contentW(), contentH(), easeK);
             case PROFILES -> profilesPage().render(c, mx, my, x, y, contentW(), contentH());
+            case KEYS -> keysPage.render(c, mx, my, x, y, contentW(), contentH());
             default -> {
                 drawList(c, mx, my);
                 drawPane(c, mx, my);
@@ -637,7 +647,7 @@ public class ClickGuiScreenLegacy extends Screen {
         }
         int key = m.style().toggleKey;
         if (key >= 0) {
-            String k = keyLabel(key);
+            String k = Keys.label(key);
             right -= textRenderer.getWidth(k) + 6;
             c.drawText(textRenderer, k, right, y + 9, MUTED, false);
         }
@@ -762,7 +772,7 @@ public class ClickGuiScreenLegacy extends Screen {
 
         boolean emotes = "Emotes".equals(m.name);
         bar(x, y, w, emotes ? "Hold key" : "Toggle key", w - 90);
-        if (barButton(x, y, w, 76, capturingKeybind == m ? "Press a key" : "Key: " + keyLabel(m.style().toggleKey), capturingKeybind == m)) {
+        if (barButton(x, y, w, 76, capturingKeybind == m ? "Press a key" : "Key: " + Keys.label(m.style().toggleKey), capturingKeybind == m)) {
             capturingKeybind = m;
         }
         y += BAR;
@@ -866,7 +876,7 @@ public class ClickGuiScreenLegacy extends Screen {
             }
             case KEY -> {
                 bar(x, y, w, name, w - 90);
-                if (barButton(x, y, w, 76, keyCapture == st ? "Press a key" : "Key: " + keyLabel(st.intGet.get()), keyCapture == st)) {
+                if (barButton(x, y, w, 76, keyCapture == st ? "Press a key" : "Key: " + Keys.label(st.intGet.get()), keyCapture == st)) {
                     keyCapture = st;
                 }
             }
@@ -996,18 +1006,6 @@ public class ClickGuiScreenLegacy extends Screen {
         List<String> tabs = tabsFor(m);
         String saved = settingsTab.get(m.name);
         return tabs.isEmpty() ? null : tabs.contains(saved) ? saved : tabs.get(0);
-    }
-
-    private static String keyLabel(int key) {
-        if (key < 0) {
-            return "None";
-        }
-        if (key >= GLFW.GLFW_KEY_F1 && key <= GLFW.GLFW_KEY_F12) {
-            return "F" + (key - GLFW.GLFW_KEY_F1 + 1);
-        }
-        String n = GLFW.glfwGetKeyName(key, 0);
-        return n != null ? n.toUpperCase(Locale.ROOT) // Alt, Ctrl, Tab and the like have no printed letter
-                : net.minecraft.client.util.InputUtil.Type.KEYSYM.createFromCode(key).getLocalizedText().getString();
     }
 
     private static String numberLabel(Module.Setting st) {
@@ -1237,10 +1235,14 @@ public class ClickGuiScreenLegacy extends Screen {
                 return true;
             }
         }
+        if (button >= 2) { // middle and side buttons can be set as keys; left and right work the menu
+            return handleMouseKey(Keys.MOUSE + button);
+        }
         if (button != 0) {
             return false;
         }
         commitText();
+        keysPage.closed();
         keyCapture = null;
         capturingKeybind = null;
         searchFocus = false;
@@ -1266,9 +1268,19 @@ public class ClickGuiScreenLegacy extends Screen {
             case DESIGN -> designPage.click(mx, my);
             case SETTINGS -> settingsPage.click(mx, my);
             case PROFILES -> profilesPage().click(mx, my);
+            case KEYS -> keysPage.click(mx, my);
             default -> clickModules(mx, my);
         }
         return true;
+    }
+
+    /** Whichever key is being set takes this mouse button. */
+    private boolean handleMouseKey(int key) {
+        if (keyCapture != null && keyCapture.keyboardOnly) {
+            return true;
+        }
+        boolean waiting = keyCapture != null || capturingKeybind != null;
+        return waiting ? handleKey(key) : page == SETTINGS ? settingsPage.key(key) : page == KEYS && keysPage.key(key);
     }
 
     private void open(Nav nav) {
@@ -1431,6 +1443,7 @@ public class ClickGuiScreenLegacy extends Screen {
             case DESIGN -> designPage.scroll(verticalAmount);
             case SETTINGS -> settingsPage.scroll(verticalAmount);
             case PROFILES -> profilesPage().scroll(verticalAmount);
+            case KEYS -> keysPage.scroll(verticalAmount);
             default -> {
                 if (x >= paneX() - 4) {
                     paneScroll -= step;
@@ -1472,7 +1485,7 @@ public class ClickGuiScreenLegacy extends Screen {
             }
             return true;
         }
-        if (page == SETTINGS && settingsPage.key(key) || page == PROFILES && profilesPage().key(key)) {
+        if (page == SETTINGS && settingsPage.key(key) || page == KEYS && keysPage.key(key) || page == PROFILES && profilesPage().key(key)) {
             return true;
         }
         boolean closet = page == WARDROBE && storeTab == 0;

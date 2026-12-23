@@ -70,6 +70,7 @@ public class ChatHudMixin {
         dev.aero.client.Visuals.onChatLine(line);
         if (dev.aero.client.Visuals.isOwnKillLine(line)) {
             dev.aero.client.Extras.streak++;
+            dev.aero.client.FightRecap.onKillLine(line);
             dev.aero.client.cosmetic.CosmeticEffects.onKill();
         }
     }

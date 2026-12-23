@@ -14,7 +14,6 @@ import net.minecraft.particle.ParticleTypes;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.Vec3d;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -51,6 +50,7 @@ public final class Extras {
         var box = living.getBoundingBox();
         lastReach = box.raycast(eye, eye.add(player.getRotationVec(1f).multiply(8))).orElse(box.getCenter()).distanceTo(eye);
         lastReachAt = System.currentTimeMillis();
+        FightRecap.onAttack(living, lastReach);
         if (c.hitSound) {
             var sound = switch (c.hitSoundType) {
                 case "Pop" -> SoundEvents.ENTITY_ITEM_PICKUP;
@@ -102,7 +102,7 @@ public final class Extras {
 
     /** True once per press, and not while a screen is open. */
     private static boolean pressed(MinecraftClient mc, String id, int key) {
-        boolean down = key > 0 && GLFW.glfwGetKey(mc.getWindow().getHandle(), key) == GLFW.GLFW_PRESS;
+        boolean down = Keys.down(mc, key);
         return (down ? HELD.add(id) : HELD.remove(id)) && down && mc.currentScreen == null;
     }
     private static String grassState = "";
@@ -182,7 +182,7 @@ public final class Extras {
             int[] keys = {c.cmdKey1, c.cmdKey2, c.cmdKey3, c.cmdKey4};
             String[] text = {c.cmdText1, c.cmdText2, c.cmdText3, c.cmdText4};
             for (int i = 0; i < 4; i++) {
-                boolean down = keys[i] > 0 && GLFW.glfwGetKey(mc.getWindow().getHandle(), keys[i]) == GLFW.GLFW_PRESS;
+                boolean down = Keys.down(mc, keys[i]);
                 if (down && !keyDown[i] && mc.currentScreen == null && text[i] != null && !text[i].isBlank()) {
                     String t = text[i].trim();
                     if (t.startsWith("/")) {

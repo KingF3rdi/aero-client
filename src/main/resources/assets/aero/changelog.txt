@@ -1,3 +1,9 @@
+• Fight Recap: a card after each fight with hits, longest combo, reach, totems and time
+• Auto profiles: every server gets back the profile and Fight Preset you picked there, elsewhere you keep your normal setup
+• New Keys page: all Aero keys in one list, with a warning when a key does two things; mouse side buttons work too
+• Shield Fixes: blocking players are always shown blocking, and every shield hit makes one sound
+• Totem pops next to the name work on servers with their own nametags too, and start over after a death
+• Target HUD no longer shows the health of others, only name and distance
 • Zoom no longer crashes the game; zoom times, scroll zoom and hand FOV work now
 • Zoom key and menu key can be set to any key now
 • New setting Vanilla game menu: Esc menu and options look like Minecraft

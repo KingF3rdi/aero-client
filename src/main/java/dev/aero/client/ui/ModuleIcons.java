@@ -100,6 +100,7 @@ final class ModuleIcons {
             case "Cooldown HUD" -> Items.ENDER_PEARL;
             case "Reach Display" -> Items.TRIDENT;
             case "Killstreak" -> Items.WITHER_SKELETON_SKULL;
+            case "Fight Recap" -> Items.WRITABLE_BOOK;
             case "Hit Sound" -> Items.GOAT_HORN;
             case "Hit Particles" -> Items.BLAZE_POWDER;
             case "TNT Timer" -> Items.TNT;

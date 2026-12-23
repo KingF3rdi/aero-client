@@ -535,7 +535,7 @@ public final class Modules {
                 .setting("Translate chat", () -> c.chatTranslate, v -> c.chatTranslate = v).expandLast()
                 .setting("Language", () -> c.chatTranslateLang, v -> c.chatTranslateLang = v, dev.aero.client.ChatTranslate.NAMES).nestLast("Translate chat")
                 .settingKey("Toggle key", () -> c.chatTranslateToggleKey, v -> c.chatTranslateToggleKey = v).nestLast("Translate chat")
-                .settingKey("Translate my message", () -> c.chatTranslateOwnKey, v -> c.chatTranslateOwnKey = v).nestLast("Translate chat")
+                .settingKey("Translate my message", () -> c.chatTranslateOwnKey, v -> c.chatTranslateOwnKey = v).nestLast("Translate chat").keyboardOnlyLast()
                 .setting("My message into", () -> c.chatTranslateOwnLang, v -> c.chatTranslateOwnLang = v, dev.aero.client.ChatTranslate.NAMES).nestLast("Translate chat"));
 
         add(new Module("Ambience", "Sky, weather, lava, fire", Category.RENDER,
@@ -564,7 +564,7 @@ public final class Modules {
                         () -> c.soundControllerFilter, v -> c.soundControllerFilter = v));
 
         // Fights
-        add(new Module("Target HUD", "Name, health and distance of whoever you hit last", Category.PVP,
+        add(new Module("Target HUD", "Name and distance of whoever you hit last", Category.PVP,
                 () -> c.targetHud, v -> c.targetHud = v)
                 .setting("Players only", () -> c.targetPlayersOnly, v -> c.targetPlayersOnly = v)
                 .setting("Seconds shown", () -> c.targetSeconds, v -> c.targetSeconds = v, 1, 15));
@@ -574,6 +574,12 @@ public final class Modules {
                 () -> c.reachHud, v -> c.reachHud = v));
         add(new Module("Killstreak", "Kills since you last died", Category.PVP,
                 () -> c.killstreakHud, v -> c.killstreakHud = v));
+        add(new Module("Fight Recap", "A card after each fight: hits, combo, reach, totems and time", Category.PVP,
+                () -> c.fightRecap, v -> c.fightRecap = v)
+                .setting("Players only", () -> c.recapPlayersOnly, v -> c.recapPlayersOnly = v)
+                .setting("Seconds shown", () -> c.recapSeconds, v -> c.recapSeconds = v, 3, 30)
+                .setting("Ends after seconds without a hit", () -> c.recapEndSeconds, v -> c.recapEndSeconds = v, 4, 30)
+                .settingKey("Show last fight", () -> c.recapKey, v -> c.recapKey = v));
         add(new Module("Hit Sound", "Plays a sound when you hit something", Category.PVP,
                 () -> c.hitSound, v -> c.hitSound = v)
                 .setting("Sound", () -> c.hitSoundType, v -> c.hitSoundType = v, "Ding", "Pop", "Bell", "Click", "Anvil")

@@ -1,13 +1,12 @@
 package dev.aero.client.ui;
 
 import dev.aero.client.AeroClient;
+import dev.aero.client.Keys;
 import dev.aero.client.ModUpdater;
 import dev.aero.client.config.ClientConfig;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
 import org.lwjgl.glfw.GLFW;
 
@@ -92,8 +91,7 @@ final class SettingsPanel {
         int col = (w - gap) / 2;
         int y = header(x, top, col, "General");
         y = row(x, y, col, "Menu key", "Opens this menu, next to Right Shift", 76, (rx, ry) -> {
-            KeyBinding key = AeroClient.menuKey();
-            String label = waitingKey ? "Press a key" : key == null ? "-" : key.getBoundKeyLocalizedText().getString();
+            String label = waitingKey ? "Press a key" : Keys.label(AeroClient.menuKeyCode());
             if (button(rx - 72, ry, 72, label, waitingKey)) {
                 waitingKey = true;
             }
@@ -370,17 +368,14 @@ final class SettingsPanel {
         scrollTarget -= (float) amount * 28; // clamped when drawn
     }
 
-    /** Takes the next key press while the menu key is being rebound. */
+    /** Takes the next key or mouse button while the menu key is being rebound. */
     boolean key(int code) {
         if (!waitingKey) {
             return false;
         }
         waitingKey = false;
-        KeyBinding key = AeroClient.menuKey();
-        if (key != null && code != GLFW.GLFW_KEY_ESCAPE) {
-            key.setBoundKey(InputUtil.Type.KEYSYM.createFromCode(code));
-            KeyBinding.updateKeysByCode();
-            MinecraftClient.getInstance().options.write();
+        if (code != GLFW.GLFW_KEY_ESCAPE) {
+            AeroClient.setMenuKey(code == GLFW.GLFW_KEY_BACKSPACE ? -1 : code);
         }
         return true;
     }

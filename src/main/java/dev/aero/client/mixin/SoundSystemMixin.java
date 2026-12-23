@@ -14,7 +14,7 @@ public class SoundSystemMixin {
             at = @At("HEAD"), cancellable = true, require = 0)
     private void aero$cutSound(SoundInstance sound, CallbackInfoReturnable<SoundSystem.PlayResult> cir) {
         Visuals.onShieldBreakSound(sound);
-        if (Visuals.skipSound(sound)) {
+        if (Visuals.skipSound(sound) || dev.aero.client.ShieldFixes.isEcho(sound)) {
             cir.setReturnValue(SoundSystem.PlayResult.NOT_STARTED);
         }
     }

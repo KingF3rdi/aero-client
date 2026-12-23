@@ -16,11 +16,7 @@ public class ClientPlayerInteractionManagerMixin {
         Optimizer.onAttackEntity(target);
         dev.aero.client.Extras.onAttack(player, target);
         if (target instanceof PlayerEntity victim && player != null) {
-            String held = player.getMainHandStack().getItem().toString().toLowerCase();
-            boolean axe = (held.contains("_axe") || held.endsWith(":axe")) && !held.contains("pickaxe");
-            if (axe && (victim.isBlocking() || victim.isUsingItem())) {
-                dev.aero.client.Visuals.markShieldDisabled(victim);
-            }
+            dev.aero.client.ShieldFixes.onAttack(player, victim);
         }
     }
 }

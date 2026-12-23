@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.aero.client.AeroClient;
+import dev.aero.client.ServerProfiles;
 import dev.aero.client.config.ClientConfig;
 import dev.aero.client.social.AeroApi;
 import net.minecraft.client.MinecraftClient;
@@ -80,7 +81,7 @@ final class ProfilesPanel {
                 client.execute(() -> {
                     ClientConfig cfg = r.statusCode() == 200 ? AeroClient.CONFIG.withPublicPreset(r.body()) : null;
                     if (cfg != null) {
-                        AeroClient.switchConfig(cfg);
+                        ServerProfiles.replace(cfg);
                         status = "Loaded " + p.name() + " by " + p.owner();
                     } else {
                         status = "Couldn't load that profile";
@@ -164,6 +165,9 @@ final class ProfilesPanel {
             UiDraw.row(context, tx, y, 60, 20, inside(mx, my, tx, y, 60, 20), tab == i ? 1f : 0f);
             context.drawText(textRenderer, tabs[i], tx + (60 - textRenderer.getWidth(tabs[i])) / 2, y + 6, tab == i ? TEXT : MUTED, false);
         }
+        if (tab == 0) {
+            drawAuto(context, mx, my);
+        }
         String info = !status.isEmpty() ? status : tab == 0 ? "Setups saved on this PC. Click one to load it." : "Setups other Aero players shared.";
         context.drawText(textRenderer, info, x + 138, y + 6, MUTED, false);
 
@@ -174,10 +178,10 @@ final class ProfilesPanel {
         String bl = tab == 0 ? "Save" : "Share";
         context.drawText(textRenderer, bl, x + w - 70 + (70 - textRenderer.getWidth(bl)) / 2, y + 34, TEXT, false);
 
-        int top = y + LIST_Y;
+        int top = y + listY();
         List<Preset> shared = shared();
         int count = tab == 0 ? profiles.size() : shared.size();
-        scroll = Math.max(0, Math.min(scroll, count * ROW_H - (h - LIST_Y)));
+        scroll = Math.max(0, Math.min(scroll, count * ROW_H - (h - listY())));
         context.enableScissor(x, top, x + w, y + h);
         try {
             int ry = top - scroll;
@@ -188,6 +192,10 @@ final class ProfilesPanel {
                 LineIcons.draw(context, "layers", x + 8, ry + 6, 12, UiDraw.accent());
                 String name = p == null ? profiles.get(i) : p.name();
                 context.drawText(textRenderer, name, x + 28, ry + 8, TEXT, false);
+                String used = p == null ? ServerProfiles.usedOn(name) : "";
+                if (!used.isEmpty()) {
+                    context.drawText(textRenderer, "auto on " + used, x + 36 + textRenderer.getWidth(name), ry + 8, UiDraw.accent(), false);
+                }
                 if (p != null) {
                     context.drawText(textRenderer, "by " + p.owner(), x + 36 + textRenderer.getWidth(name), ry + 8, MUTED, false);
                 }
@@ -207,6 +215,31 @@ final class ProfilesPanel {
     }
 
     private static final int LIST_Y = 58;
+    private static final int AUTO_H = 32;
+
+    private int listY() {
+        return tab == 0 ? LIST_Y + AUTO_H : LIST_Y;
+    }
+
+    /** The auto profile switch, with what is remembered for the server you are on. */
+    private void drawAuto(DrawContext c, int mx, int my) {
+        int ay = y + LIST_Y - 2;
+        UiDraw.row(c, x, ay, w, AUTO_H - 4, inside(mx, my, x, ay, w, AUTO_H - 4), 0f);
+        c.drawText(textRenderer, "Auto profiles", x + 9, ay + 5, TEXT, false);
+        String server = ServerProfiles.server();
+        var here = ServerProfiles.here();
+        String desc = "Each server gets back the profile and Fight Preset you picked there. Elsewhere you keep your normal setup.";
+        if (here != null) {
+            desc = server + ": " + (here.profile == null ? "" : here.profile) + (here.profile != null && here.preset != null ? ", " : "")
+                    + (here.preset == null ? "" : "Fight Preset " + here.preset);
+            UiDraw.row(c, x + w - 98, ay + 5, 56, 17, inside(mx, my, x + w - 98, ay + 5, 56, 17), 0f);
+            c.drawText(textRenderer, "Forget", x + w - 70 - textRenderer.getWidth("Forget") / 2, ay + 10, TEXT, false);
+        } else if (server != null) {
+            desc = "Load a profile now and " + server + " gets it every time you join.";
+        }
+        c.drawText(textRenderer, textRenderer.trimToWidth(desc, w - (here != null ? 112 : 50)), x + 9, ay + 15, MUTED, false);
+        UiDraw.toggle(c, x + w - 36, ay + 6, ServerProfiles.on());
+    }
     private static final int ROW_H = 28;
 
     /** One consistent list per draw or click; the loader thread may swap the field at any time. */
@@ -251,10 +284,18 @@ final class ProfilesPanel {
             save();
             return;
         }
-        int top = y + LIST_Y;
+        if (tab == 0 && inside(mx, my, x, y + LIST_Y - 2, w, AUTO_H - 4)) {
+            if (ServerProfiles.here() != null && inside(mx, my, x + w - 98, y + LIST_Y + 3, 56, 17)) {
+                ServerProfiles.forgetHere();
+            } else {
+                ServerProfiles.setOn(!ServerProfiles.on());
+            }
+            return;
+        }
+        int top = y + listY();
         List<Preset> shared = shared();
         int i = (my - top + scroll) / ROW_H;
-        if (!inside(mx, my, x, top, w, h - LIST_Y) || i >= (tab == 0 ? profiles.size() : shared.size())) {
+        if (!inside(mx, my, x, top, w, h - listY()) || i >= (tab == 0 ? profiles.size() : shared.size())) {
             return;
         }
         boolean delete = mx >= x + w - 26;
@@ -262,14 +303,11 @@ final class ProfilesPanel {
             String name = profiles.get(i);
             if (delete) {
                 ClientConfig.deleteProfile(name);
+                ServerProfiles.profileDeleted(name);
                 profiles = ClientConfig.listProfiles();
                 return;
             }
-            ClientConfig loaded = ClientConfig.loadProfile(name);
-            if (loaded != null) {
-                AeroClient.switchConfig(loaded);
-                status = "Switched to " + name;
-            }
+            status = ServerProfiles.pick(name);
         } else if (delete && mine(shared.get(i))) {
             deletePreset(shared.get(i));
         } else {
