@@ -933,7 +933,7 @@ public final class DevShot {
             }
         });
         var c = AeroClient.CONFIG;
-        film("night", 1.5, mc -> {
+        film("night", 4, mc -> {
             mc.options.pauseOnLostFocus = false;
             c.unfocusedCpu = false;
             c.nametags = false;
@@ -945,15 +945,20 @@ public final class DevShot {
             c.fullbright = true;
             mc.options.getInactivityFpsLimit().setValue(net.minecraft.client.option.InactivityFpsLimit.MINIMIZED);
             var net = mc.player.networkHandler;
-            for (String s : new String[]{"gamerule send_command_feedback false", "gamerule advance_time false", "time set 18000", "weather clear", "tp @s 0 201 0 0 0"}) {
+            for (String s : new String[]{"gamerule send_command_feedback false", "gamerule advance_time false", "time set 13050", "weather clear", "effect give @s night_vision infinite 0 true",
+                    "tp @s 0 201 0 0 0", "forceload add -32 -32 32 32"}) {
                 net.sendChatCommand(s);
             }
             mc.player.getAbilities().flying = true;
+            wear("none", "none", "none", "none", "none");
+            mc.options.getViewDistance().setValue(5);
             filmSize(mc, wide ? 1920 : 1088, wide ? 1080 : 1920, wide ? 3 : 2);
         }, t -> {});
         film("stage", 1.5, mc -> {
             var net = mc.player.networkHandler;
-            net.sendChatCommand("fill -24 200 -24 24 200 24 polished_blackstone");
+            for (int i = -24; i < 25; i += 7) {
+                net.sendChatCommand("fill " + i + " 200 -24 " + (i + 6) + " 200 24 polished_blackstone");
+            }
             for (String s : new String[]{"-24 200 -24 24 200 -24", "-24 200 24 24 200 24", "-24 200 -24 -24 200 24", "24 200 -24 24 200 24"}) {
                 net.sendChatCommand("fill " + s + " pearlescent_froglight");
             }
@@ -1022,9 +1027,20 @@ public final class DevShot {
             mc.options.hudHidden = false;
             mc.options.setPerspective(Perspective.FIRST_PERSON);
             mc.options.getFov().setValue(80);
-            c.keystrokes = c.armorHud = c.cpsHud = c.damageTint = c.totemCounter = c.saturationOverlay = true;
+            if (!wide) { // the sword would be outside an upright picture
+                c.handTweaks = true;
+                c.handStyle = "Custom";
+                c.customX = 0.24f;
+                c.customY = -0.5f;
+                c.mainScale = 1;
+            }
+            c.keystrokesX = 8;
+            c.keystrokesY = 8;
+            c.keystrokes = c.armorHud = c.damageTint = c.totemCounter = c.saturationOverlay = true;
             var chat = mc.player.networkHandler;
+            c.keyCps = false;
             chat.sendChatCommand("gamemode survival");
+            chat.sendChatCommand("attribute @s minecraft:attack_speed base set 1000"); // or the sword stays lowered at this pace
             chat.sendChatCommand("effect give @s regeneration 200 5 true");
             chat.sendChatCommand("summon minecraft:mannequin 0 201 3 {Rotation:[180f,0f],immovable:1b,hide_description:1b,Health:1000f,attributes:[{id:\"minecraft:max_health\",base:1000},{id:\"minecraft:knockback_resistance\",base:1}],"
                     + "equipment:{head:{id:\"minecraft:netherite_helmet\"},chest:{id:\"minecraft:netherite_chestplate\"},legs:{id:\"minecraft:netherite_leggings\"},feet:{id:\"minecraft:netherite_boots\"},mainhand:{id:\"minecraft:netherite_sword\"}}}");
@@ -1061,8 +1077,16 @@ public final class DevShot {
         }, t -> look(0, 4));
         film("save", 3, DevShot::saveFilm, t -> look(t * 5, 3));
         film("settle", 3, mc -> {}, t -> look(15, 3)); // the file is written, the next recording starts to fill
-        film("grid", 2.4, mc -> mc.setScreen(new dev.aero.client.ui.ClipScreen(null)), t -> {});
-        film("play", 3.5, mc -> clipClick(mc, clipName(0), null), t -> {});
+        film("grid", 6, mc -> mc.setScreen(new dev.aero.client.ui.ClipScreen(null)), t -> {});
+        film("play", 3.5, mc -> {
+            clipClick(mc, clipName(0), null);
+            filmHit = 1;
+        }, t -> {
+            if (t > 0.35 && filmHit == 1) { // to the flame trail
+                filmHit = 0;
+                clipClick(MinecraftClient.getInstance(), "bar22", null);
+            }
+        });
         film("trim", 2.6, mc -> filmHit = 0, t -> {
             var mc = MinecraftClient.getInstance();
             int at = (int) Math.min(30, t * 26);
@@ -1075,6 +1099,9 @@ public final class DevShot {
         film("cut", 2.2, mc -> clipClick(mc, "Save cut", null), t -> {});
         film("home", 2, mc -> {
             gui = new ClickGuiModern(null, false);
+            if (!wide) {
+                filmSize(mc, 1088, 1920, 3);
+            }
             mc.setScreen(gui);
         }, t -> {});
         for (String m : new String[]{"Totem Counter", "Fight Recap", "Keystrokes", "Shield Fixes", "Optimizer", "Clips"}) {

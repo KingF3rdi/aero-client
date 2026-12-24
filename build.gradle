@@ -57,5 +57,6 @@ tasks.register("prodClient", net.fabricmc.loom.task.prod.ClientProductionRunTask
     mods.from(tasks.named("remapJar"))
     if (!project.hasProperty("noExtra")) mods.from(fileTree(dir: "run-prod/extra-mods", include: "*.jar")) // other mods for compatibility tests
     runDir = layout.projectDirectory.dir(project.findProperty("prodRun") ?: "run-prod") // own folder: a dev client in run/ locks its world files
+    if (project.hasProperty("prodName")) programArgs.addAll("--username", project.property("prodName").toString())
     doNotTrackState("the run folder holds live game files")
 }
