@@ -59,6 +59,7 @@ public class ClickGuiScreenLegacy extends Screen {
     private static final int KEYS = 6;
     /** Sidebar entry that opens the HUD layout screen instead of a page. */
     private static final int HUD_EDITOR = -1;
+    private static final int CLIPS = -2;
 
     /** store: the wardrobe page's Store / Rewards / Badges side. */
     private record Nav(String label, String icon, int page, boolean store) {}
@@ -73,6 +74,7 @@ public class ClickGuiScreenLegacy extends Screen {
             new Nav("Wardrobe", "wardrobe", WARDROBE, false),
             new Nav("Store", "store", WARDROBE, true),
             new Nav("Profiles", "layers", PROFILES, false),
+            new Nav("Clips", "film", CLIPS, false),
     };
     private static final String[] STORE_TABS = {"Store", "Rewards", "Badges"};
 
@@ -1286,6 +1288,10 @@ public class ClickGuiScreenLegacy extends Screen {
     private void open(Nav nav) {
         if (nav.page() == HUD_EDITOR) {
             client.setScreen(new HudLayoutScreen(this));
+            return;
+        }
+        if (nav.page() == CLIPS) {
+            client.setScreen(new ClipScreen(this));
             return;
         }
         page = nav.page();

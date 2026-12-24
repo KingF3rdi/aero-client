@@ -223,6 +223,7 @@ public final class AeroApi {
         cos.addProperty("cape", Cosmetics.equipped(Cosmetics.Kind.CAPE));
         cos.addProperty("wings", Cosmetics.equipped(Cosmetics.Kind.WINGS));
         cos.addProperty("head", Cosmetics.equipped(Cosmetics.Kind.HEAD));
+        cos.addProperty("shield", Cosmetics.equipped(Cosmetics.Kind.FACE)); // glasses use a field the server already knows
         cos.addProperty("pet", Cosmetics.equipped(Cosmetics.Kind.PET));
         cos.addProperty("trail", Cosmetics.equipped(Cosmetics.Kind.TRAIL));
         o.add("cosmetics", cos);

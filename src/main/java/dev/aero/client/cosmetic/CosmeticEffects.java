@@ -17,7 +17,7 @@ import net.minecraft.util.ActionResult;
 public final class CosmeticEffects {
     private CosmeticEffects() {}
 
-    private static final java.util.Map<Integer, FxWorld.Walker> WALKERS = new java.util.HashMap<>();
+    static final java.util.Map<Integer, FxWorld.Walker> WALKERS = new java.util.HashMap<>();
     private static Entity lastAttacked;
     private static long lastAttackedAt;
 
@@ -71,10 +71,14 @@ public final class CosmeticEffects {
                     }
                     color = item.color();
                 }
-                if ("none".equals(id) || p.isInvisible() || p.isSpectator()) {
+                boolean off = "none".equals(id) || p.isInvisible() || p.isSpectator() || p == player && firstPerson;
+                if (off && !WALKERS.containsKey(p.getId())) {
                     continue;
                 }
                 FxWorld.Walker w = WALKERS.computeIfAbsent(p.getId(), k -> new FxWorld.Walker());
+                w.owner = p;
+                w.ribbon = !off && FxWorld.isRibbon(id) ? id : null;
+                w.color = color;
                 double dx = p.getX() - w.x;
                 double dz = p.getZ() - w.z;
                 boolean had = w.have;
@@ -82,7 +86,7 @@ public final class CosmeticEffects {
                 w.z = p.getZ();
                 w.have = true;
                 double moved = Math.sqrt(dx * dx + dz * dz);
-                if (p == player && firstPerson) {
+                if (off) {
                     w.ground = p.isOnGround();
                     continue;
                 }
@@ -94,6 +98,12 @@ public final class CosmeticEffects {
                         FxWorld.ring(color, p.getX(), p.getY(), p.getZ());
                     }
                     w.ground = ground;
+                } else if (w.ribbon != null) {
+                    if ("galaxy".equals(id) && had && moved >= 0.02 && moved < 4) {
+                        FxWorld.trail("stars", 0xFFD8C8FF, w, p.getX(), p.getY(), p.getZ(), dx, dz);
+                    } else if ("comet".equals(id) && had && moved >= 0.02 && moved < 4) {
+                        FxWorld.trail("spark", color, w, p.getX(), p.getY() + 0.8, p.getZ(), dx, dz);
+                    }
                 } else if (had && moved >= 0.02 && moved < 4) { // not standing still, not a teleport
                     FxWorld.trail(id, color, w, p.getX(), p.getY(), p.getZ(), dx, dz);
                 }

@@ -1,3 +1,7 @@
+• Clips: one key (F9) saves the last 15 to 60 seconds as a video, with the sound of the game, the whole PC or single programs like Spotify and Discord
+• Clip library: watch, cut, rename and share clips, also as a copy under 10 MB for Discord
+• New straw hats, all other hats redone smooth, and a Glasses tab with 9 pairs from sunglasses to a cyber visor
+• 9 new trails like Flames, Aurora, Galaxy and Magic circle; the old ones glow properly now
 • Fight Recap: a card after each fight with hits, longest combo, reach, totems and time
 • Auto profiles: every server gets back the profile and Fight Preset you picked there, elsewhere you keep your normal setup
 • New Keys page: all Aero keys in one list, with a warning when a key does two things; mouse side buttons work too

@@ -226,6 +226,16 @@ public final class LineIcons {
                 g.draw(p);
                 g.fill(new Ellipse2D.Double(19, 19, 7, 7));
             }
+            case "film" -> { // clips: a screen with a play sign
+                g.draw(new RoundRectangle2D.Double(7, 13, 50, 38, 10, 10));
+                Path2D play = new Path2D.Double();
+                play.moveTo(27, 24);
+                play.lineTo(40, 32);
+                play.lineTo(27, 40);
+                play.closePath();
+                g.draw(play);
+                g.fill(play);
+            }
             case "grid" -> { // modules
                 g.draw(new RoundRectangle2D.Double(9, 9, 19, 19, 6, 6));
                 g.draw(new RoundRectangle2D.Double(36, 9, 19, 19, 6, 6));

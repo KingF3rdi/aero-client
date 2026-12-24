@@ -126,6 +126,7 @@ final class ModuleIcons {
             case "Better Grass" -> Items.GRASS_BLOCK;
             case "3D Skin Layers" -> Items.LEATHER_CHESTPLATE;
             case "Browser" -> Items.COMPASS;
+            case "Clips" -> Items.SPYGLASS;
             default -> null;
         };
     }

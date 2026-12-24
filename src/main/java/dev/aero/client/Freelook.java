@@ -9,10 +9,10 @@ import net.minecraft.util.math.MathHelper;
  * in third person and the mouse moves only the camera - where you walk and aim stays put.
  */
 public final class Freelook {
-    private static boolean active;
+    static boolean active;
     private static boolean keyWasDown;
-    private static float yaw;
-    private static float pitch;
+    static float yaw;
+    static float pitch;
     private static Perspective before;
 
     private Freelook() {}

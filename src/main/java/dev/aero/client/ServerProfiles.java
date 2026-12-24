@@ -73,7 +73,10 @@ public final class ServerProfiles {
             join(info == null || mc.isInSingleplayer() ? null : info.address);
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, mc) -> mc.execute(ServerProfiles::leave));
-        ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> leave());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(mc -> {
+            leave();
+            dev.aero.client.clip.Clips.stop();
+        });
     }
 
     private static void save() {

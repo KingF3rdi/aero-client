@@ -361,6 +361,7 @@ public class ClientConfig {
     public String equippedCape = "none";
     public String equippedWings = "none";
     public String equippedHead = "none";
+    public String equippedFace = "none";
     public String equippedTrail = "none";
     public String equippedPet = "none";
     public String equippedEmote = "wave";
@@ -501,6 +502,17 @@ public class ClientConfig {
     public int browserKey = -1;
     public String browserHome = "https://www.google.com";
     public boolean browserKeep = false;
+    public boolean clips = false;
+    public int clipKey = org.lwjgl.glfw.GLFW.GLFW_KEY_F9;
+    public int clipLibraryKey = -1;
+    public int clipSeconds = 30;
+    public String clipQuality = "1080p";
+    public String clipFps = "60";
+    /** "Game" (with clipApps), "Whole PC" or "None". */
+    public String clipSound = "Game";
+    /** Other programs to hear, like "spotify.exe". */
+    public java.util.List<String> clipApps = new java.util.ArrayList<>();
+    public float clipVolume = 0.8f;
 
     public boolean commandKeys = false;
     public int cmdKey1 = -1;
@@ -825,6 +837,7 @@ public class ClientConfig {
         equippedCape = from.equippedCape;
         equippedWings = from.equippedWings;
         equippedHead = from.equippedHead;
+        equippedFace = from.equippedFace;
         equippedTrail = from.equippedTrail;
         equippedPet = from.equippedPet;
         equippedEmote = from.equippedEmote;
@@ -834,6 +847,15 @@ public class ClientConfig {
         equippedMace = from.equippedMace;
         cosmeticVariant = from.cosmeticVariant;
         conflictsIgnored = from.conflictsIgnored;
+        clips = from.clips; // nobody else's setup decides what gets recorded
+        clipKey = from.clipKey;
+        clipLibraryKey = from.clipLibraryKey;
+        clipSeconds = from.clipSeconds;
+        clipQuality = from.clipQuality;
+        clipFps = from.clipFps;
+        clipSound = from.clipSound;
+        clipApps = from.clipApps;
+        clipVolume = from.clipVolume;
     }
 
     public static ClientConfig loadProfile(String name) {
@@ -941,6 +963,7 @@ public class ClientConfig {
             equippedCape = external(raw, "equippedCape", equippedCape);
             equippedWings = external(raw, "equippedWings", equippedWings);
             equippedHead = external(raw, "equippedHead", equippedHead);
+            equippedFace = external(raw, "equippedFace", equippedFace);
             equippedTrail = external(raw, "equippedTrail", equippedTrail);
             equippedPet = external(raw, "equippedPet", equippedPet);
         } catch (Exception ignored) {

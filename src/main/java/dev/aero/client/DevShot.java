@@ -59,6 +59,10 @@ public final class DevShot {
                 }
                 ClientTickEvents.END_CLIENT_TICK.register(DevShot::joinTick);
                 return;
+            } else if (System.getProperty("aero.film") != null) {
+                buildFilmSteps();
+            } else if (System.getProperty("aero.clip") != null) {
+                buildClipSteps();
             } else if (System.getProperty("aero.keys") != null) {
                 buildKeySteps();
             } else if (System.getProperty("aero.look") != null) {
@@ -465,15 +469,39 @@ public final class DevShot {
     // ---- world mode -------------------------------------------------------------------------
 
     private static boolean WALK;
-    private static double flyY;
+    private static double flyY, walkX, walkZ;
+
+    /** Looks are photographed on a platform in the sky: nothing in the way, always the same light. */
+    private static boolean stage() {
+        return System.getProperty("aero.hats") != null || System.getProperty("aero.trails") != null || System.getProperty("aero.film") != null;
+    }
+
+    private static void buildStage(String time) {
+        STEPS.add(new Step("stage", () -> {
+            var net = MinecraftClient.getInstance().player.networkHandler;
+            MinecraftClient.getInstance().options.pauseOnLostFocus = false;
+            net.sendChatCommand("time set " + time);
+            net.sendChatCommand("gamerule advance_time false");
+            net.sendChatCommand("tp @s ~ 201 ~ 0 0");
+            MinecraftClient.getInstance().player.getAbilities().flying = true;
+        }, 30));
+        STEPS.add(new Step("stage2", () -> {
+            var net = MinecraftClient.getInstance().player.networkHandler;
+            net.sendChatCommand("fill ~-15 200 ~-15 ~15 200 ~15 gray_concrete");
+            net.sendChatCommand("tp @s ~ 201 ~ 0 0");
+            log(MinecraftClient.getInstance(), "stage at " + MinecraftClient.getInstance().player.getEntityPos());
+        }, 15));
+    }
 
     /** -Daero.trails=1: walk forward in third person with each trail (and a few wings) equipped. */
     private static void buildTrailSteps() {
-        String[] trails = {"rainbow", "steps", "helix", "sakura", "stars", "spark"};
-        String[] wings = {"phoenix", "mech", "crystal", "butterfly", "seraph", "neon"};
+        String[] trails = System.getProperty("aero.trails").length() > 2 ? System.getProperty("aero.trails").split(",")
+                : "silk,neonwall,comet,storm,flame,aurora,galaxy,butterflies,circle,rainbow,helix,steps,sakura,stars,heart,snow,aura,rings,magma,void,plasma,spirit,gold,spark".split(",");
+        buildStage("13000");
+        String[] wings = {"none", "none", "feather", "none", "none", "angel", "none", "none"};
         for (int i = 0; i < trails.length; i++) {
             String tr = trails[i];
-            String wi = wings[i];
+            String wi = wings[i % wings.length];
             STEPS.add(new Step("trail_" + tr + "_" + wi, () -> {
                 var mc = MinecraftClient.getInstance();
                 WALK = true;
@@ -483,7 +511,7 @@ public final class DevShot {
                 Cosmetics.equip(Cosmetics.Kind.TRAIL, tr);
                 Cosmetics.equip(Cosmetics.Kind.WINGS, wi);
                 mc.options.setPerspective(Perspective.THIRD_PERSON_BACK);
-            }, 50));
+            }, 34));
         }
     }
 
@@ -652,8 +680,12 @@ public final class DevShot {
 
     /** -Daero.hats=1: third-person shots of hats with the aura and jump-ring trails. */
     private static void buildHatSteps() {
-        String[][] looks = {{"kasa", "aura"}, {"tophat", "rings"}, {"santa", "aura"}, {"cowboy", "rings"}};
-        for (String[] look : looks) {
+        buildStage("6000");
+        // head,face per look
+        String[] list = System.getProperty("aero.hats").length() > 2 ? System.getProperty("aero.hats").split(";") : ("straw,none;ronin,none;sunhat,round;kasa,none;halo,aviator;horns,none;"
+                + "crown,star;cat,heart;tophat,pixel;wizard,none;party,threed;santa,none;cowboy,shades;beanie,goggles;cap,visor;headphones,shades;flower,heart;bunny,round").split(";");
+        for (String one : list) {
+            String[] look = one.split(",");
             STEPS.add(new Step("hat_" + look[0] + "_" + look[1], () -> {
                 var mc = MinecraftClient.getInstance();
                 mc.options.hudHidden = true;
@@ -661,12 +693,15 @@ public final class DevShot {
                 Cosmetics.equip(Cosmetics.Kind.WINGS, "none");
                 Cosmetics.equip(Cosmetics.Kind.PET, "none");
                 Cosmetics.equip(Cosmetics.Kind.HEAD, look[0]);
-                Cosmetics.equip(Cosmetics.Kind.TRAIL, look[1]);
+                Cosmetics.equip(Cosmetics.Kind.FACE, look[1]);
+                Cosmetics.equip(Cosmetics.Kind.TRAIL, "none");
+                mc.options.getFov().setValue(30);
+                mc.player.setPitch(6);
+                mc.player.setYaw(25);
+                mc.player.setHeadYaw(50);
+                mc.player.setBodyYaw(50);
                 mc.options.setPerspective(Perspective.THIRD_PERSON_FRONT);
-                if (mc.player.isOnGround()) {
-                    mc.player.jump();
-                }
-            }, 14));
+            }, 10));
         }
     }
 
@@ -823,6 +858,350 @@ public final class DevShot {
         }
         mc.currentScreen.mouseClicked(new net.minecraft.client.gui.Click(x / 1600.0 * mc.getWindow().getScaledWidth(),
                 y / 900.0 * mc.getWindow().getScaledHeight(), new net.minecraft.client.input.MouseInput(0, 0)), false);
+    }
+
+    private static void clipClick(MinecraftClient mc, String label, String dragTo) {
+        if (!(mc.currentScreen instanceof dev.aero.client.ui.ClipScreen s) || s.debugSpot(label) == null) {
+            log(mc, "CHECK FAIL no button " + label);
+            return;
+        }
+        var in = new net.minecraft.client.input.MouseInput(0, 0);
+        int[] at = s.debugSpot(label);
+        s.mouseClicked(new net.minecraft.client.gui.Click(at[0], at[1], in), false);
+        if (dragTo != null) {
+            at = s.debugSpot(dragTo);
+            s.mouseDragged(new net.minecraft.client.gui.Click(at[0], at[1], in), 1, 0);
+        }
+        s.mouseReleased(new net.minecraft.client.gui.Click(at[0], at[1], in));
+    }
+
+    // ---- launch film (-Daero.world=1 -Daero.film=1): scenes recorded with the client's own clips ----
+
+    private static java.util.function.DoubleConsumer FILM;
+    private static long filmAt;
+
+    /** One scene: set it up, then move the camera every frame (seconds since the scene began). */
+    private static void film(String name, double seconds, java.util.function.Consumer<MinecraftClient> run, java.util.function.DoubleConsumer frame) {
+        STEPS.add(new Step("film_" + name, () -> {
+            var mc = MinecraftClient.getInstance();
+            mc.inGameHud.getChatHud().clear(false);
+            run.accept(mc);
+            FILM = frame;
+            filmAt = System.nanoTime();
+            log(mc, "FILM " + name + " " + filmAt / 1_000_000);
+        }, (int) Math.round(seconds * 20)));
+    }
+
+    private static void camera(double yaw, double pitch) {
+        Freelook.active = true;
+        Freelook.yaw = (float) yaw;
+        Freelook.pitch = (float) pitch;
+    }
+
+    /** The direction the walking player looks, smooth between two ticks. */
+    private static double walkYaw() {
+        return flyY - 1.9 + 1.9 * MinecraftClient.getInstance().getRenderTickCounter().getTickProgress(false) - 78;
+    }
+
+    private static void wear(String head, String face, String wings, String trail, String pet) {
+        Cosmetics.equip(Cosmetics.Kind.HEAD, head);
+        Cosmetics.equip(Cosmetics.Kind.FACE, face);
+        Cosmetics.equip(Cosmetics.Kind.WINGS, wings);
+        Cosmetics.equip(Cosmetics.Kind.TRAIL, trail);
+        Cosmetics.equip(Cosmetics.Kind.PET, pet);
+        Cosmetics.equip(Cosmetics.Kind.CAPE, "none");
+    }
+
+    private static void filmSize(MinecraftClient mc, int w, int h, int gui) {
+        mc.options.getGuiScale().setValue(gui);
+        org.lwjgl.glfw.GLFW.glfwSetFramebufferSizeCallback(mc.getWindow().getHandle(), null); // moving or maximizing the window must not change the film
+        mc.getWindow().setFramebufferWidth(w);
+        mc.getWindow().setFramebufferHeight(h);
+        mc.onResolutionChanged();
+    }
+
+    private static void saveFilm(MinecraftClient mc) {
+        log(mc, "FILM save " + System.nanoTime() / 1_000_000);
+        dev.aero.client.clip.Clips.save();
+    }
+
+    private static void buildFilmSteps() {
+        boolean wide = "wide".equals(System.getProperty("aero.film"));
+        net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.AFTER_ENTITIES.register(x -> {
+            if (FILM != null) {
+                FILM.accept((System.nanoTime() - filmAt) / 1e9);
+            }
+        });
+        var c = AeroClient.CONFIG;
+        film("night", 1.5, mc -> {
+            mc.options.pauseOnLostFocus = false;
+            c.unfocusedCpu = false;
+            c.nametags = false;
+            c.ownNametag = false;
+            c.fpsHud = c.cpsHud = c.coordsHud = c.potionHud = false;
+            c.freelook = c.freelookToggle = true;
+            c.uiTheme = "Aero";
+            c.timeChanger = c.handTweaks = false;
+            c.fullbright = true;
+            mc.options.getInactivityFpsLimit().setValue(net.minecraft.client.option.InactivityFpsLimit.MINIMIZED);
+            var net = mc.player.networkHandler;
+            for (String s : new String[]{"gamerule send_command_feedback false", "gamerule advance_time false", "time set 18000", "weather clear", "tp @s 0 201 0 0 0"}) {
+                net.sendChatCommand(s);
+            }
+            mc.player.getAbilities().flying = true;
+            filmSize(mc, wide ? 1920 : 1088, wide ? 1080 : 1920, wide ? 3 : 2);
+        }, t -> {});
+        film("stage", 1.5, mc -> {
+            var net = mc.player.networkHandler;
+            net.sendChatCommand("fill -24 200 -24 24 200 24 polished_blackstone");
+            for (String s : new String[]{"-24 200 -24 24 200 -24", "-24 200 24 24 200 24", "-24 200 -24 -24 200 24", "24 200 -24 24 200 24"}) {
+                net.sendChatCommand("fill " + s + " pearlescent_froglight");
+            }
+            for (int i = 0; i < 8; i++) {
+                int px = (int) Math.round(Math.cos(i * Math.PI / 4) * 21);
+                int pz = (int) Math.round(Math.sin(i * Math.PI / 4) * 21);
+                net.sendChatCommand("fill " + px + " 201 " + pz + " " + px + " 207 " + pz + " amethyst_block");
+                net.sendChatCommand("setblock " + px + " 208 " + pz + " sea_lantern");
+            }
+            mc.options.hudHidden = true;
+            mc.options.setPerspective(Perspective.THIRD_PERSON_BACK);
+            mc.options.getFov().setValue(60);
+            c.clipSeconds = 60;
+            c.clipSound = "Game";
+            c.clips = true;
+        }, t -> {});
+        film("plain", 4.5, mc -> {
+            wear("none", "none", "none", "none", "none");
+            mc.player.networkHandler.sendChatCommand("attribute @s minecraft:camera_distance base set 4");
+            still(mc, 0);
+        }, t -> camera(150 + t * 9, 8));
+        film("hook", 4, mc -> {
+            wear("straw", "shades", "none", "none", "none");
+            mc.player.networkHandler.sendChatCommand("attribute @s minecraft:camera_distance base set 3");
+            still(mc, 0);
+        }, t -> camera(140 + t * 26, 8 - t));
+        double[][] angle = {{70, 18, 8}, {35, -14, 14}, {-65, -16, 10}, {150, 24, 34}, {-30, 14, 12}, {190, -20, 10}, {80, -22, 6}, {-100, 20, 12}}; // side, turn per second, height
+        String[] trails = {"flame", "aurora", "galaxy", "circle", "silk", "butterflies", "comet", "storm"};
+        String[] hats = {"straw", "ronin", "wizard", "halo", "straw", "crown", "cowboy", "headphones"};
+        String[] wings = {"none", "none", "none", "none", "seraph", "none", "none", "none"};
+        for (int i = 0; i < trails.length; i++) {
+            int n = i;
+            film("trail_" + trails[i], 2.4, mc -> {
+                WALK = true;
+                mc.player.networkHandler.sendChatCommand("attribute @s minecraft:camera_distance base set 6");
+                wear(hats[n], n % 2 == 0 ? "shades" : "none", wings[n], trails[n], "none");
+            }, t -> camera(walkYaw() + angle[n][0] + angle[n][1] * t, angle[n][2]));
+        }
+        String[] looks = {"straw,shades", "ronin,visor", "crown,star", "headphones,goggles", "tophat,pixel", "cowboy,aviator", "cat,heart", "sunhat,round"};
+        for (int i = 0; i < looks.length; i++) {
+            String[] look = looks[i].split(",");
+            int turn = i % 2 == 0 ? 1 : -1;
+            film("hat_" + look[0], 1.3, mc -> {
+                WALK = false;
+                flyY = 0;
+                mc.options.getFov().setValue(36);
+                mc.player.networkHandler.sendChatCommand("attribute @s minecraft:camera_distance base set 3");
+                still(mc, 0);
+                wear(look[0], look[1], "none", "none", "none");
+            }, t -> camera(180 + turn * (34 - t * 40), 6));
+        }
+        for (String w : new String[]{"dragon", "phoenix", "seraph"}) {
+            film("wings_" + w, 1.8, mc -> {
+                WALK = true;
+                mc.options.getFov().setValue(60);
+                mc.player.networkHandler.sendChatCommand("attribute @s minecraft:camera_distance base set 5");
+                wear("halo", "none", w, w.equals("phoenix") ? "flame" : "aura", w.equals("dragon") ? "fox" : "none");
+            }, t -> camera(walkYaw() + 25 - t * 40, 16));
+        }
+        film("fightprep", 1.2, mc -> {
+            WALK = false;
+            flyY = 0;
+            still(mc, 0);
+            wear("none", "none", "none", "none", "none");
+            c.freelook = false;
+            mc.options.hudHidden = false;
+            mc.options.setPerspective(Perspective.FIRST_PERSON);
+            mc.options.getFov().setValue(80);
+            c.keystrokes = c.armorHud = c.cpsHud = c.damageTint = c.totemCounter = c.saturationOverlay = true;
+            var chat = mc.player.networkHandler;
+            chat.sendChatCommand("gamemode survival");
+            chat.sendChatCommand("effect give @s regeneration 200 5 true");
+            chat.sendChatCommand("summon minecraft:mannequin 0 201 3 {Rotation:[180f,0f],immovable:1b,hide_description:1b,Health:1000f,attributes:[{id:\"minecraft:max_health\",base:1000},{id:\"minecraft:knockback_resistance\",base:1}],"
+                    + "equipment:{head:{id:\"minecraft:netherite_helmet\"},chest:{id:\"minecraft:netherite_chestplate\"},legs:{id:\"minecraft:netherite_leggings\"},feet:{id:\"minecraft:netherite_boots\"},mainhand:{id:\"minecraft:netherite_sword\"}}}");
+            int slot = 0;
+            for (var it : new net.minecraft.item.Item[]{net.minecraft.item.Items.NETHERITE_SWORD, net.minecraft.item.Items.END_CRYSTAL, net.minecraft.item.Items.OBSIDIAN,
+                    net.minecraft.item.Items.GOLDEN_APPLE, net.minecraft.item.Items.ENDER_PEARL, net.minecraft.item.Items.RESPAWN_ANCHOR, net.minecraft.item.Items.GLOWSTONE,
+                    net.minecraft.item.Items.TOTEM_OF_UNDYING, net.minecraft.item.Items.MACE}) {
+                chat.sendChatCommand("item replace entity @s hotbar." + slot++ + " with " + net.minecraft.registry.Registries.ITEM.getId(it) + (it.getMaxCount() == 1 ? "" : " " + it.getMaxCount()));
+            }
+            String[] armor = {"head netherite_helmet", "chest netherite_chestplate", "legs netherite_leggings", "feet netherite_boots"};
+            for (String a : armor) {
+                chat.sendChatCommand("item replace entity @s armor." + a.replace(" ", " with "));
+            }
+            chat.sendChatCommand("item replace entity @s weapon.offhand with totem_of_undying");
+            mc.player.getInventory().setSelectedSlot(0);
+        }, t -> look(0, 6));
+        film("fight", 5, mc -> filmHit = 0, t -> {
+            var mc = MinecraftClient.getInstance();
+            look(Math.sin(t * 2.2) * 9, 5 + Math.sin(t * 3.1) * 3);
+            if (t > filmHit) { // on the beat of the film: 144 a minute
+                filmHit += 25 / 60.0;
+                mc.world.getOtherEntities(mc.player, mc.player.getBoundingBox().expand(6), e -> e instanceof net.minecraft.entity.LivingEntity).stream().findFirst().ifPresent(e -> {
+                    mc.interactionManager.attackEntity(mc.player, e);
+                    mc.player.swingHand(net.minecraft.util.Hand.MAIN_HAND);
+                    mc.particleManager.addEmitter(e, net.minecraft.particle.ParticleTypes.CRIT);
+                    mc.particleManager.addEmitter(e, net.minecraft.particle.ParticleTypes.ENCHANTED_HIT);
+                });
+            }
+        });
+        film("totem", 2.5, mc -> {
+            Visuals.onTotemPop(mc.player);
+            mc.gameRenderer.showFloatingItem(new net.minecraft.item.ItemStack(net.minecraft.item.Items.TOTEM_OF_UNDYING));
+            mc.particleManager.addEmitter(mc.player, net.minecraft.particle.ParticleTypes.TOTEM_OF_UNDYING, 30);
+        }, t -> look(0, 4));
+        film("save", 3, DevShot::saveFilm, t -> look(t * 5, 3));
+        film("settle", 3, mc -> {}, t -> look(15, 3)); // the file is written, the next recording starts to fill
+        film("grid", 2.4, mc -> mc.setScreen(new dev.aero.client.ui.ClipScreen(null)), t -> {});
+        film("play", 3.5, mc -> clipClick(mc, clipName(0), null), t -> {});
+        film("trim", 2.6, mc -> filmHit = 0, t -> {
+            var mc = MinecraftClient.getInstance();
+            int at = (int) Math.min(30, t * 26);
+            if (mc.currentScreen instanceof dev.aero.client.ui.ClipScreen && at > filmHit) {
+                clipClick(mc, "bar" + (int) filmHit, "bar" + at);
+                clipClick(mc, "bar" + (100 - (int) filmHit), "bar" + (100 - at));
+                filmHit = at;
+            }
+        });
+        film("cut", 2.2, mc -> clipClick(mc, "Save cut", null), t -> {});
+        film("home", 2, mc -> {
+            gui = new ClickGuiModern(null, false);
+            mc.setScreen(gui);
+        }, t -> {});
+        for (String m : new String[]{"Totem Counter", "Fight Recap", "Keystrokes", "Shield Fixes", "Optimizer", "Clips"}) {
+            film("mod_" + m.replace(' ', '_'), 1.2, mc -> gui.debugSelectByName(m), t -> {});
+        }
+        for (String m : new String[]{"Aurora", "Nether", "Galaxy", "Cherry Grove", "Hacker", "Gold"}) {
+            film("theme_" + m.replace(' ', '_'), 0.9, mc -> c.uiTheme = m, t -> {});
+        }
+        film("wardrobe", 3, mc -> {
+            c.uiTheme = "Aero";
+            wear("straw", "shades", "none", "none", "none");
+            gui.debugTab(1, 2);
+        }, t -> gui.debugWardrobeYaw((float) (200 + t * 60)));
+        film("glasses", 2.4, mc -> gui.debugTab(1, 11), t -> gui.debugWardrobeYaw((float) (160 + t * 30)));
+        film("trailtab", 2.4, mc -> {
+            Cosmetics.equip(Cosmetics.Kind.TRAIL, "flame");
+            gui.debugTab(1, 3);
+        }, t -> gui.debugWardrobeYaw((float) (20 + t * 40)));
+        film("end", 0.2, DevShot::saveFilm, t -> {});
+        film("bye", 5, mc -> {}, t -> {});
+    }
+
+    private static double filmHit;
+
+    private static void still(MinecraftClient mc, float yaw) {
+        var p = mc.player;
+        p.setVelocity(0, 0, 0);
+        p.setPosition(0.5, 201, 0.5);
+        p.setYaw(yaw);
+        p.setHeadYaw(yaw);
+        p.setBodyYaw(yaw);
+        p.setPitch(4);
+    }
+
+    private static void look(double yaw, double pitch) {
+        var p = MinecraftClient.getInstance().player;
+        p.setYaw((float) yaw);
+        p.setHeadYaw((float) yaw);
+        p.setPitch((float) pitch);
+    }
+
+    private static String clipFiles() {
+        return dev.aero.client.clip.Library.list().stream().map(p -> p.getFileName() + "=" + p.toFile().length()).toList().toString();
+    }
+
+    private static int clipFps;
+
+    /** Records a run, saves it with the real key, and uses every button of the library. */
+    private static void buildClipSteps() {
+        var c = AeroClient.CONFIG;
+        buildStage("6000");
+        six("clip_off", 50, mc -> {
+            c.fullbright = true;
+            c.unfocusedCpu = false;
+            mc.options.getInactivityFpsLimit().setValue(net.minecraft.client.option.InactivityFpsLimit.MINIMIZED);
+            c.clips = false;
+            c.clipSeconds = 15;
+            c.clipApps = new ArrayList<>();
+            WALK = true;
+            Cosmetics.equip(Cosmetics.Kind.HEAD, "straw");
+            Cosmetics.equip(Cosmetics.Kind.FACE, "shades");
+            Cosmetics.equip(Cosmetics.Kind.TRAIL, "flame");
+            mc.options.setPerspective(Perspective.THIRD_PERSON_BACK);
+            mc.getWindow().setWindowedSize(1600, 900);
+        });
+        six("clip_on", 40, mc -> {
+            log(mc, "CHECK fps without clips " + mc.getCurrentFps());
+            c.clips = true;
+        });
+        for (int i = 0; i < 9; i++) {
+            six("clip_run" + i, 22, mc -> {
+                clipFps += mc.getCurrentFps();
+                mc.player.networkHandler.sendChatCommand("playsound minecraft:block.note_block.bell master @s ~ ~ ~ 1 1");
+            });
+        }
+        six("clip_key", 40, mc -> {
+            log(mc, "CHECK fps with clips " + clipFps / 9 + " error='" + dev.aero.client.clip.Clips.error + "' sound='" + dev.aero.client.clip.Clips.soundError + "'");
+            key(mc, 0x78, 0x43, true);
+        });
+        six("clip_saved", 20, mc -> {
+            key(mc, 0x78, 0x43, false);
+            log(mc, "CHECK saved " + clipFiles());
+        });
+        six("clip_grid", 60, mc -> mc.setScreen(new dev.aero.client.ui.ClipScreen(null)));
+        six("clip_open", 50, mc -> clipClick(mc, clipName(0), null));
+        six("clip_from", 10, mc -> clipClick(mc, "bar0", "bar30"));
+        six("clip_to", 20, mc -> clipClick(mc, "bar100", "bar70"));
+        six("clip_cut", 100, mc -> clipClick(mc, "Save cut", null));
+        six("clip_small", 120, mc -> clipClick(mc, "Copy under 10 MB", null));
+        six("clip_name", 8, mc -> clipClick(mc, "Rename", null));
+        six("clip_type", 10, mc -> {
+            for (char ch : " x".toCharArray()) {
+                mc.currentScreen.charTyped(new net.minecraft.client.input.CharInput(ch, 0));
+            }
+        });
+        six("clip_named", 30, mc -> clipClick(mc, "Save", null));
+        six("clip_all", 20, mc -> log(mc, "CHECK files " + clipFiles()));
+        six("clip_sound", 40, mc -> clipClick(mc, "Sound", null));
+        six("clip_spotify", 10, mc -> {
+            clipClick(mc, "Spotify", null);
+            log(mc, "CHECK apps " + c.clipApps);
+        });
+        for (int i = 0; i < 6; i++) { // what recording costs: off and on in turns
+            boolean on = i % 2 == 1;
+            six("clip_cost" + i, 50, mc -> {
+                if (mc.currentScreen != null) {
+                    mc.setScreen(null);
+                } else {
+                    log(mc, "CHECK cost clips " + !on + " fps " + mc.getCurrentFps());
+                }
+                c.clips = on;
+            });
+        }
+        six("clip_menu", 30, mc -> {
+            var gui = new dev.aero.client.ui.ClickGuiModern(null, false);
+            mc.setScreen(gui);
+            gui.debugSelectByName("Clips");
+        });
+        six("clip_end", 20, mc -> {
+            log(mc, "CHECK end error='" + dev.aero.client.clip.Clips.error + "'");
+            mc.scheduleStop();
+        });
+    }
+
+    private static String clipName(int i) {
+        String n = dev.aero.client.clip.Library.list().get(i).getFileName().toString();
+        return n.substring(0, n.length() - 4);
     }
 
     /** Setting the zoom key by click and key press, zooming with it, and the game menu with and without Aero's look. */
@@ -1235,17 +1614,18 @@ public final class DevShot {
     }
 
     private static void walk(MinecraftClient mc) {
-        var p = mc.player;
-        p.setYaw(-60f);
-        p.setPitch(20f);
-        double nx = p.getX() + Math.sin(Math.toRadians(60)) * 0.22;
-        double nz = p.getZ() + Math.cos(Math.toRadians(60)) * 0.22;
-        if (flyY == 0) { // above the trees, so the third-person camera never clips into leaves
-            flyY = mc.world.getTopY(net.minecraft.world.Heightmap.Type.MOTION_BLOCKING, (int) Math.floor(nx), (int) Math.floor(nz)) + 14;
+        var p = mc.player; // in a circle on the stage, seen from the side
+        if (flyY == 0) {
+            walkX = p.getX();
+            walkZ = p.getZ();
         }
+        flyY += 1.9;
+        double a = Math.toRadians(flyY);
+        p.setYaw((float) flyY - 78f);
+        p.setPitch(16f);
         p.getAbilities().flying = true;
         p.setVelocity(0, 0, 0);
-        p.setPosition(nx, flyY, nz);
+        p.setPosition(walkX - Math.cos(a) * 7.5, 201, walkZ - Math.sin(a) * 7.5);
     }
 
     private static void buildWorldSteps() {
@@ -1334,7 +1714,11 @@ public final class DevShot {
             mc.getWindow().setWindowedSize(1600, 900); // website previews
         }
         if (!worldStarted) {
-            if (ticks >= 300 && (mc.currentScreen instanceof TitleScreen || mc.currentScreen instanceof dev.aero.client.ui.AeroTitleScreen)) {
+            if (ticks > 60 && mc.currentScreen instanceof net.minecraft.client.gui.screen.ConfirmScreen ask) { // another mod asks something at the start: leave it unanswered
+                log(mc, "CHECK asked: " + ask.getTitle().getString());
+                mc.setScreen(new TitleScreen());
+            }
+            if (ticks >= (stage() ? 60 : 300) && (mc.currentScreen instanceof TitleScreen || mc.currentScreen instanceof dev.aero.client.ui.AeroTitleScreen)) {
                 worldStarted = true;
                 var info = new net.minecraft.world.level.LevelInfo("AeroDev" + (System.currentTimeMillis() % 100000),
                         net.minecraft.world.GameMode.CREATIVE, false, net.minecraft.world.Difficulty.PEACEFUL, true,
@@ -1354,7 +1738,7 @@ public final class DevShot {
         if (mc.player == null || mc.world == null) {
             return;
         }
-        if (worldReady++ < 260) {
+        if (worldReady++ < (stage() ? 40 : 260)) {
             return;
         }
         if (!primed) {
@@ -1549,6 +1933,8 @@ public final class DevShot {
             case "b3_active" -> gui.debugFilter(1);
             case "c_search" -> gui.debugSearch("totem");
             case "d_wardrobe" -> gui.debugTab(1, 0);
+            case "d_head" -> gui.debugTab(1, 2);
+            case "d_glasses" -> gui.debugTab(1, 11);
             case "d2_wings" -> {
                 Cosmetics.equip(Cosmetics.Kind.WINGS, System.getProperty("aero.wings", "dragon"));
                 gui.debugTab(1, 1);

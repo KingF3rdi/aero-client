@@ -681,6 +681,24 @@ public final class Modules {
                 () -> c.skinLayers, v -> c.skinLayers = v)
                 .setting("Depth %", () -> c.skinLayersDepth, v -> c.skinLayersDepth = v, 50, 200)
                 .setting("Distance", () -> c.skinLayersDistance, v -> c.skinLayersDistance = v, 4, 48));
+        add(new Module("Clips", "Saves the last seconds as a video with one key; records all the time, so it costs a few FPS", Category.MISC,
+                () -> c.clips, v -> c.clips = v)
+                .settingKey("Clip key", () -> c.clipKey, v -> c.clipKey = v)
+                .setting("Length (seconds)", () -> c.clipSeconds, v -> c.clipSeconds = v, 15, 60)
+                .setting("Quality", () -> c.clipQuality, v -> c.clipQuality = v, "720p", "1080p", "1440p")
+                .setting("FPS", () -> c.clipFps, v -> c.clipFps = v, "30", "60")
+                .setting("Sound", () -> c.clipSound, v -> c.clipSound = v, "Game", "Whole PC", "None")
+                .setting("Spotify too", () -> dev.aero.client.clip.Clips.app("spotify.exe"), v -> dev.aero.client.clip.Clips.app("spotify.exe", v))
+                .setting("Discord too", () -> dev.aero.client.clip.Clips.app("discord.exe"), v -> dev.aero.client.clip.Clips.app("discord.exe", v))
+                .settingAction("Other programs", "Choose", () -> {
+                    var mc = net.minecraft.client.MinecraftClient.getInstance();
+                    mc.setScreen(new dev.aero.client.ui.ClipScreen(mc.currentScreen).sound());
+                })
+                .settingKey("Library key", () -> c.clipLibraryKey, v -> c.clipLibraryKey = v)
+                .settingAction("Library", "Open", () -> {
+                    var mc = net.minecraft.client.MinecraftClient.getInstance();
+                    mc.setScreen(new dev.aero.client.ui.ClipScreen(mc.currentScreen));
+                }));
         add(new Module("Browser", "Websites inside the game, runs on the Edge or Chrome of this PC", Category.MISC,
                 () -> c.browser, v -> c.browser = v)
                 .settingKey("Open key", () -> c.browserKey, v -> c.browserKey = v)

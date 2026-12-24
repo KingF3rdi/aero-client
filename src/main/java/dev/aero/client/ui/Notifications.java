@@ -10,6 +10,7 @@ public final class Notifications {
     private static final long LIFE_MS = 1600;
     private static String name;
     private static boolean on;
+    private static boolean tag;
     private static long at;
 
     private Notifications() {}
@@ -20,8 +21,15 @@ public final class Notifications {
 
     /** Any short message in the same pill (e.g. a friend came online); on = green dot and "On" tag. */
     public static void show(String text, boolean isOn) {
+        say(text, isOn);
+        tag = true;
+    }
+
+    /** The same without the On/Off tag; good = green dot. */
+    public static void say(String text, boolean good) {
+        tag = false;
         name = text;
-        on = isOn;
+        on = good;
         at = System.currentTimeMillis();
     }
 
@@ -38,8 +46,8 @@ public final class Notifications {
         float in = Math.min(1f, age / 160f);
         float out = age > LIFE_MS - 250 ? (LIFE_MS - age) / 250f : 1f;
         float k = 1f - (1f - in) * (1f - in);
-        String state = on ? "On" : "Off";
-        int stateW = tr.getWidth(state) + 12;
+        String state = !tag ? "" : on ? "On" : "Off";
+        int stateW = tag ? tr.getWidth(state) + 12 : 0;
         int w = 30 + tr.getWidth(name) + 8 + stateW + 8;
         int h = 22;
         int x = screenW / 2 - w / 2;

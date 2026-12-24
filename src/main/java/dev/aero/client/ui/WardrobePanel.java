@@ -28,9 +28,9 @@ public final class WardrobePanel {
     private static final int PAD = 8;
 
     private static final String[] TAB_NAMES =
-            {"Capes", "Wings", "Headwear", "Trails", "Kill", "Mace", "Pets", "Emotes", "Chat tags", "Badges", "Custom Capes"};
+            {"Capes", "Wings", "Headwear", "Trails", "Kill", "Mace", "Pets", "Emotes", "Chat tags", "Badges", "Custom Capes", "Glasses"};
     private static final int TAB_CUSTOM_CAPES = 10;
-    private static final int[] TAB_ORDER = {0, TAB_CUSTOM_CAPES, 2, 6, 7, 1, 3, 4, 5};
+    private static final int[] TAB_ORDER = {0, TAB_CUSTOM_CAPES, 2, 11, 6, 7, 1, 3, 4, 5};
     private static final String[] SORTS = {"Newest", "Oldest", "Rarity", "Price", "Name"};
     private static final String[] RARITY_FILTER = {"All", "Common", "Uncommon", "Rare", "Legendary"};
 

@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Locale;
 
 public final class Cosmetics {
-    public enum Kind { CAPE, WINGS, HEAD, TRAIL, PET, EMOTE, TAG, BADGE, KILL_EFFECT, MACE, NONE }
+    public enum Kind { CAPE, WINGS, HEAD, FACE, TRAIL, PET, EMOTE, TAG, BADGE, KILL_EFFECT, MACE, NONE }
 
     public enum Rarity {
         COMMON("Common", 0xFF8A94A6, 150),
@@ -113,7 +113,19 @@ public final class Cosmetics {
         head("headphones", "Headphones", 0xFF4F8EFF, Rarity.RARE, 4);
         head("flower", "Flower crown", 0xFFFF9BC8, Rarity.UNCOMMON, 4);
         head("bunny", "Bunny ears", 0xFFF6F3FB, Rarity.COMMON, 4);
-        head("shades", "Shades", 0xFF16181E, Rarity.COMMON, 4);
+        head("straw", "Straw hat", 0xFFF0CF7A, Rarity.LEGENDARY, 5);
+        head("ronin", "Ronin hat", 0xFFB08A50, Rarity.LEGENDARY, 5);
+        head("sunhat", "Sun hat", 0xFFF6E2AE, Rarity.RARE, 5);
+        face("none", "None", 0xFF2A2A32, Rarity.COMMON, 0);
+        face("shades", "Shades", 0xFF16181E, Rarity.COMMON, 4);
+        face("aviator", "Aviators", 0xFFC98A3A, Rarity.RARE, 5);
+        face("round", "Round glasses", 0xFF5A4FCF, Rarity.UNCOMMON, 5);
+        face("pixel", "Deal with it", 0xFF0C0C10, Rarity.LEGENDARY, 5);
+        face("heart", "Heart glasses", 0xFFFF4F88, Rarity.UNCOMMON, 5);
+        face("star", "Star glasses", 0xFFFFC94D, Rarity.RARE, 5);
+        face("visor", "Cyber visor", 0xFF3CF0FF, Rarity.LEGENDARY, 5);
+        face("goggles", "Ski goggles", 0xFFFF7A3C, Rarity.RARE, 5);
+        face("threed", "3D glasses", 0xFFF2F2F6, Rarity.COMMON, 5);
         trail("none", "None", 0xFF2A2A32, Rarity.COMMON, 0);
         trail("spark", "Spark", 0xFF4F8EFF, Rarity.COMMON, 2);
         trail("heart", "Heart", 0xFFFF7BAA, Rarity.COMMON, 2);
@@ -130,6 +142,15 @@ public final class Cosmetics {
         trail("rainbow", "Rainbow", 0xFFFF6B9B, Rarity.LEGENDARY, 3);
         trail("aura", "Aura", 0xFF7FE8FF, Rarity.RARE, 4);
         trail("rings", "Jump rings", 0xFF4F8EFF, Rarity.UNCOMMON, 4);
+        trail("silk", "Silk ribbons", 0xFFFF5F7E, Rarity.RARE, 5);
+        trail("neonwall", "Light wall", 0xFF3CC8FF, Rarity.LEGENDARY, 5);
+        trail("comet", "Comet", 0xFF6FA8FF, Rarity.RARE, 5);
+        trail("storm", "Lightning", 0xFF8FB8FF, Rarity.LEGENDARY, 5);
+        trail("flame", "Flames", 0xFFFF7A1E, Rarity.RARE, 5);
+        trail("aurora", "Northern lights", 0xFF4FF0B0, Rarity.LEGENDARY, 5);
+        trail("galaxy", "Galaxy", 0xFF9B5BFF, Rarity.LEGENDARY, 5);
+        trail("butterflies", "Butterflies", 0xFF5FB0FF, Rarity.RARE, 5);
+        trail("circle", "Magic circle", 0xFFB070FF, Rarity.LEGENDARY, 5);
         pet("none", "None", 0xFF2A2A32);
         pet("axolotl", "Axolotl", 0xFFF4A0B8);
         pet("bee", "Bee", 0xFFFFD040);
@@ -234,13 +255,14 @@ public final class Cosmetics {
             case 6 -> Kind.PET;
             case 7 -> Kind.EMOTE;
             case 9 -> Kind.BADGE;
+            case 11 -> Kind.FACE;
             default -> Kind.CAPE;
         };
     }
 
     public static boolean hasVariants(Kind kind) {
         return switch (kind) {
-            case WINGS, HEAD, TRAIL, KILL_EFFECT, MACE, PET -> true;
+            case WINGS, HEAD, FACE, TRAIL, KILL_EFFECT, MACE, PET -> true;
             default -> false;
         };
     }
@@ -313,7 +335,12 @@ public final class Cosmetics {
         if (c == null) {
             return "none";
         }
+        if ("shades".equals(c.equippedHead)) { // glasses used to be headwear
+            c.equippedHead = "none";
+            c.equippedFace = "shades";
+        }
         String id = switch (kind) {
+            case FACE -> nz(c.equippedFace);
             case CAPE -> nz(c.equippedCape);
             case WINGS -> nz(c.equippedWings);
             case HEAD -> nz(c.equippedHead);
@@ -353,6 +380,7 @@ public final class Cosmetics {
             case CAPE -> c.equippedCape = value;
             case WINGS -> c.equippedWings = value;
             case HEAD -> c.equippedHead = value;
+            case FACE -> c.equippedFace = value;
             case TRAIL -> c.equippedTrail = value;
             case PET -> c.equippedPet = value;
             case EMOTE -> c.equippedEmote = value;
@@ -451,6 +479,7 @@ public final class Cosmetics {
     private static void wings(String id, String name, int color, Rarity rarity, int added) { ALL.add(new Item(id, name, Kind.WINGS, color, rarity, added)); }
     private static void head(String id, String name, int color) { ALL.add(new Item(id, name, Kind.HEAD, color)); }
     private static void head(String id, String name, int color, Rarity rarity, int added) { ALL.add(new Item(id, name, Kind.HEAD, color, rarity, added)); }
+    private static void face(String id, String name, int color, Rarity rarity, int added) { ALL.add(new Item(id, name, Kind.FACE, color, rarity, added)); }
     private static void trail(String id, String name, int color, Rarity rarity, int added) { ALL.add(new Item(id, name, Kind.TRAIL, color, rarity, added)); }
     private static void pet(String id, String name, int color) { ALL.add(new Item(id, name, Kind.PET, color)); }
     private static void emote(String id, String name, int color) { ALL.add(new Item(id, name, Kind.EMOTE, color)); }
