@@ -47,20 +47,9 @@ public class PlayerListHudMixin {
         }
         var cfg = dev.aero.client.AeroClient.CONFIG;
         if (cfg != null && cfg.tierTagger && cfg.tierShowTab) {
-            try {
-                String tier = dev.aero.client.Visuals.tierFor(id, cfg.tierGamemode);
-                if (tier != null && !tier.isBlank()) {
-                    net.minecraft.text.MutableText tag = Text.empty();
-                    if (cfg.tierGamemodeIcon) {
-                        tag.append(dev.aero.client.Icons.mode(cfg.tierGamemode)).append(Text.literal(" "));
-                    }
-                    tag.append(Text.literal(tier).setStyle(net.minecraft.text.Style.EMPTY
-                            .withColor(dev.aero.client.Icons.tierColor(tier)).withBold(true)));
-                    cir.setReturnValue("Right".equalsIgnoreCase(cfg.tierSide)
-                            ? cir.getReturnValue().copy().append(Text.literal(" ")).append(tag)
-                            : Text.empty().append(tag).append(Text.literal(" ")).append(cir.getReturnValue()));
-                }
-            } catch (Throwable ignored) {
+            Text tier = dev.aero.client.Visuals.tierTag(id);
+            if (tier != null) {
+                cir.setReturnValue(dev.aero.client.Visuals.withTier(cir.getReturnValue(), tier));
             }
         }
     }

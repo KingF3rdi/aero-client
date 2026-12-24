@@ -38,6 +38,9 @@ public class EntityRendererMixin {
     @Inject(method = "updateRenderState(Lnet/minecraft/entity/Entity;Lnet/minecraft/client/render/entity/state/EntityRenderState;F)V",
             at = @At("TAIL"), require = 0)
     private void aero$tntTimer(Entity entity, EntityRenderState state, float tickProgress, CallbackInfo ci) {
+        if (entity instanceof net.minecraft.entity.decoration.ArmorStandEntity && state.displayName != null) {
+            dev.aero.client.Visuals.namedBy(entity, state.displayName.getString()); // older servers float names on armor stands
+        }
         if (AeroClient.CONFIG != null && AeroClient.CONFIG.tntTimer && entity instanceof net.minecraft.entity.TntEntity tnt) {
             float s = Math.max(0f, tnt.getFuse() - tickProgress) / 20f;
             state.displayName = net.minecraft.text.Text.literal(String.format(java.util.Locale.ROOT, "%.1fs", s))

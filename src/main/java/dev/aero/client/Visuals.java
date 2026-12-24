@@ -816,34 +816,71 @@ public final class Visuals {
                 .setStyle(net.minecraft.text.Style.EMPTY.withColor(col & 0xFFFFFF).withBold(true)));
     }
 
-    /** The lines of a floating text; the one that names a player right below it gets their totem pops. */
-    public static net.minecraft.entity.decoration.DisplayEntity.TextDisplayEntity.TextLines withPops(Entity display,
-            net.minecraft.entity.decoration.DisplayEntity.TextDisplayEntity.TextLines text) {
+    private static long ownFloatingAt;
+
+    /** True while the server floats your name over you itself: a second one from us would only double it. */
+    public static boolean ownNameFloats() {
+        return System.currentTimeMillis() - ownFloatingAt < 500;
+    }
+
+    /** The player a floating name (text display or armor stand) belongs to, or null. */
+    public static PlayerEntity namedBy(Entity display, String text) {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (text == null || TOTEM_POPS.isEmpty() || mc.world == null) {
-            return text;
+        if (mc.world == null || text.isBlank()) {
+            return null;
         }
         for (PlayerEntity p : mc.world.getPlayers()) {
-            var tag = p == display.getVehicle() || p.squaredDistanceTo(display) < 16 ? popsTag(p.getUuid()) : null;
-            if (tag == null) {
+            if ((p == display.getVehicle() || p.squaredDistanceTo(display) < 16)
+                    && dev.aero.client.social.ClientUsers.indexOfWord(text, p.getName().getString()) >= 0) {
+                if (p == mc.player) {
+                    ownFloatingAt = System.currentTimeMillis();
+                }
+                return p;
+            }
+        }
+        return null;
+    }
+
+    /** The lines of a floating text; the one that names a player right below it gets their tier and totem pops. */
+    public static net.minecraft.entity.decoration.DisplayEntity.TextDisplayEntity.TextLines withTags(Entity display,
+            net.minecraft.entity.decoration.DisplayEntity.TextDisplayEntity.TextLines text) {
+        if (text == null) {
+            return null;
+        }
+        for (int i = 0; i < text.lines().size(); i++) {
+            var line = text.lines().get(i);
+            StringBuilder plain = new StringBuilder();
+            line.contents().accept((at, style, cp) -> {
+                plain.appendCodePoint(cp);
+                return true;
+            });
+            PlayerEntity p = namedBy(display, plain.toString());
+            if (p == null) {
                 continue;
             }
-            for (int i = 0; i < text.lines().size(); i++) {
-                var line = text.lines().get(i);
-                StringBuilder plain = new StringBuilder();
-                line.contents().accept((at, style, cp) -> {
-                    plain.appendCodePoint(cp);
-                    return true;
-                });
-                if (dev.aero.client.social.ClientUsers.indexOfWord(plain.toString(), p.getName().getString()) < 0) {
-                    continue;
-                }
-                var lines = new java.util.ArrayList<>(text.lines());
-                int w = line.width() + mc.textRenderer.getWidth(tag);
-                lines.set(i, new net.minecraft.entity.decoration.DisplayEntity.TextDisplayEntity.TextLine(
-                        net.minecraft.text.OrderedText.concat(line.contents(), tag.asOrderedText()), w));
-                return new net.minecraft.entity.decoration.DisplayEntity.TextDisplayEntity.TextLines(lines, Math.max(text.width(), w));
+            var tier = tierTag(p.getUuid());
+            var pops = popsTag(p.getUuid());
+            if (tier == null && pops == null) {
+                return text;
             }
+            boolean right = "Right".equalsIgnoreCase(cfg().tierSide);
+            var before = net.minecraft.text.Text.empty();
+            var after = net.minecraft.text.Text.empty();
+            if (tier != null) {
+                (right ? after.append(" ") : before).append(tier);
+                if (!right) {
+                    before.append(" ");
+                }
+            }
+            if (pops != null) {
+                after.append(pops);
+            }
+            var tr = MinecraftClient.getInstance().textRenderer;
+            int w = tr.getWidth(before) + line.width() + tr.getWidth(after);
+            var lines = new java.util.ArrayList<>(text.lines());
+            lines.set(i, new net.minecraft.entity.decoration.DisplayEntity.TextDisplayEntity.TextLine(
+                    net.minecraft.text.OrderedText.concat(before.asOrderedText(), line.contents(), after.asOrderedText()), w));
+            return new net.minecraft.entity.decoration.DisplayEntity.TextDisplayEntity.TextLines(lines, Math.max(text.width(), w));
         }
         return text;
     }
@@ -888,76 +925,117 @@ public final class Visuals {
         return Keys.down(mc, module.style().toggleKey);
     }
 
-    private static final Map<String, String> TIER_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
-    private static final java.util.Set<String> TIER_INFLIGHT = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Per player and tier list: gamemode -> "HT3", "RLT2" (retired) and so on; empty for players without any tier. */
+    private static final Map<String, Map<String, String>> TIERS = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Lookups running now (Long.MAX_VALUE) or failed ones and when to try them again. */
+    private static final Map<String, Long> TIER_WAIT = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.net.http.HttpClient TIER_HTTP = java.net.http.HttpClient.newBuilder()
+            .connectTimeout(java.time.Duration.ofSeconds(8)).build();
+    /** A full lobby asks for everyone at once: only a few at a time. */
+    private static final java.util.concurrent.ExecutorService TIER_POOL = java.util.concurrent.Executors.newFixedThreadPool(4, r -> {
+        Thread t = new Thread(r, "aero-tiers");
+        t.setDaemon(true);
+        return t;
+    });
 
     /**
-     * TierTagger: async, read-only lookup of a player's public PvP tier from mctiers.com's real
-     * API (verified against the live endpoint: GET https://mctiers.com/api/rankings/{uuid, no
-     * dashes} returns an object keyed by gamemode - "axe"/"nethop"/"smp"/"uhc"/"sword"/"pot"/
-     * "vanilla"/"mace" - each holding {"tier": 1-5, "pos", "peak_tier", "peak_pos", "attained",
-     * "retired"}). Uses the entity's own UUID directly, no separate name-to-UUID lookup needed.
+     * TierTagger: icon and tier of a player for the chosen gamemode, their best one where they have none there, or null.
+     * GET mctiers.net/api/rankings/{uuid} returns {"vanilla":{"tier":1-5,"pos":0 high / 1 low,"retired":..},...}, 404 without tiers.
      */
-    public static String tierFor(java.util.UUID uuid, String gamemode) {
+    public static net.minecraft.text.MutableText tierTag(java.util.UUID uuid) {
         ClientConfig c = cfg();
+        MinecraftClient mc = MinecraftClient.getInstance();
         if (c == null || !c.tierTagger || uuid == null) {
-            return "";
+            return null;
         }
-        String key = uuid + ":" + gamemode + ":" + c.tierList;
-        String cached = TIER_CACHE.get(key);
-        if (cached != null) {
-            return cached;
+        if (mc.player != null && uuid.equals(mc.player.getUuid())) {
+            if (!c.tierShowOwn) {
+                return null;
+            }
+            if (mc.getSession().getUuidOrNull() != null) {
+                uuid = mc.getSession().getUuidOrNull(); // some servers give you another one
+            }
         }
-        if (TIER_INFLIGHT.add(key)) {
-            String id = uuid.toString().replace("-", "");
-            String gm = (gamemode == null || gamemode.isBlank() ? "vanilla" : gamemode).toLowerCase(java.util.Locale.ROOT);
-            java.util.concurrent.CompletableFuture.runAsync(() -> {
-                String tier = "";
-                String list = c.tierList == null ? "Mctiers" : c.tierList;
-                java.util.List<String> urls = new java.util.ArrayList<>();
+        Map<String, String> tiers = tiers(uuid, c.tierList == null ? "Mctiers" : c.tierList);
+        String mode = c.tierGamemode == null || c.tierGamemode.isBlank() ? "vanilla" : c.tierGamemode.toLowerCase(java.util.Locale.ROOT);
+        if (!tiers.containsKey(mode)) {
+            mode = tiers.keySet().stream().min(java.util.Comparator.comparing((String m) -> {
+                String t = tiers.get(m);
+                return t.substring(t.length() - 1) + (t.contains("HT") ? 0 : 1) + m;
+            })).orElse(null);
+        }
+        if (mode == null) {
+            return null;
+        }
+        String tier = tiers.get(mode);
+        var tag = net.minecraft.text.Text.empty();
+        if (c.tierGamemodeIcon) {
+            tag.append(Icons.mode(mode)).append(net.minecraft.text.Text.literal(" "));
+        }
+        return tag.append(net.minecraft.text.Text.literal(tier).setStyle(net.minecraft.text.Style.EMPTY.withColor(Icons.tierColor(tier)).withBold(true)));
+    }
+
+    /** A name with the tier in front of or behind it. */
+    public static net.minecraft.text.Text withTier(net.minecraft.text.Text name, net.minecraft.text.Text tier) {
+        return "Right".equalsIgnoreCase(cfg().tierSide) ? name.copy().append(" ").append(tier)
+                : net.minecraft.text.Text.empty().append(tier).append(" ").append(name);
+    }
+
+    private static Map<String, String> tiers(java.util.UUID uuid, String list) {
+        String key = uuid + ":" + list;
+        Map<String, String> known = TIERS.get(key);
+        if (known != null) {
+            return known;
+        }
+        long now = System.currentTimeMillis();
+        if (TIER_WAIT.getOrDefault(key, 0L) <= now) {
+            TIER_WAIT.put(key, Long.MAX_VALUE);
+            TIER_POOL.execute(() -> {
+                Map<String, String> found = new java.util.HashMap<>();
+                boolean answered = true;
                 if (!list.equalsIgnoreCase("PvPTiers")) {
-                    urls.add("https://mctiers.com/api/rankings/" + id);
+                    answered = lookUpTiers("https://mctiers.net/api/rankings/" + uuid, found);
                 }
-                if (!list.equalsIgnoreCase("Mctiers")) {
-                    urls.add("https://pvptiers.com/api/profile/" + id);
+                if (!list.equalsIgnoreCase("Mctiers") && found.isEmpty()) {
+                    answered &= lookUpTiers("https://pvptiers.com/api/profile/" + uuid.toString().replace("-", ""), found);
                 }
-                var client = java.net.http.HttpClient.newBuilder()
-                        .connectTimeout(java.time.Duration.ofSeconds(3)).build();
-                for (String url : urls) {
-                    try {
-                        var request = java.net.http.HttpRequest.newBuilder()
-                                .uri(java.net.URI.create(url))
-                                .timeout(java.time.Duration.ofSeconds(3))
-                                .header("accept", "application/json")
-                                .GET().build();
-                        var response = client.send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
-                        if (response.statusCode() == 200) {
-                            String body = response.body();
-                            java.util.regex.Matcher gmBlock = java.util.regex.Pattern
-                                    .compile("\"" + java.util.regex.Pattern.quote(gm) + "\"\\s*:\\s*\\{([^}]*)}")
-                                    .matcher(body);
-                            if (gmBlock.find()) {
-                                java.util.regex.Matcher tierNum = java.util.regex.Pattern
-                                        .compile("\"tier\"\\s*:\\s*(\\d+)").matcher(gmBlock.group(1));
-                                java.util.regex.Matcher posNum = java.util.regex.Pattern
-                                        .compile("\"pos\"\\s*:\\s*(\\d+)").matcher(gmBlock.group(1));
-                                if (tierNum.find()) {
-                                    boolean low = posNum.find() && "1".equals(posNum.group(1));
-                                    boolean retired = gmBlock.group(1).replace(" ", "").contains("\"retired\":true");
-                                    tier = (retired ? "R" : "") + (low ? "LT" : "HT") + tierNum.group(1);
-                                }
-                            }
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                    if (!tier.isEmpty()) {
-                        break;
-                    }
+                if (answered || !found.isEmpty()) {
+                    TIERS.put(key, found);
+                    TIER_WAIT.remove(key);
+                } else {
+                    TIER_WAIT.put(key, System.currentTimeMillis() + 60_000);
                 }
-                TIER_CACHE.put(key, tier);
-                TIER_INFLIGHT.remove(key);
             });
         }
-        return "";
+        return Map.of();
+    }
+
+    /** False when the site could not be asked. */
+    private static boolean lookUpTiers(String url, Map<String, String> found) {
+        try {
+            var response = TIER_HTTP.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(url))
+                    .timeout(java.time.Duration.ofSeconds(8)).header("accept", "application/json").build(),
+                    java.net.http.HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                return response.statusCode() == 404;
+            }
+            var json = com.google.gson.JsonParser.parseString(response.body()).getAsJsonObject();
+            if (json.get("rankings") instanceof com.google.gson.JsonObject inner) {
+                json = inner;
+            }
+            for (var e : json.entrySet()) {
+                if (e.getValue() instanceof com.google.gson.JsonObject r && r.get("tier") instanceof com.google.gson.JsonPrimitive tier) {
+                    found.put(e.getKey(), (r.has("retired") && r.get("retired").getAsBoolean() ? "R" : "")
+                            + (r.has("pos") && r.get("pos").getAsInt() == 1 ? "LT" : "HT") + tier.getAsInt());
+                }
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    static void debugTiers(java.util.UUID uuid, Map<String, String> tiers) {
+        TIERS.put(uuid + ":" + cfg().tierList, tiers);
     }
 }

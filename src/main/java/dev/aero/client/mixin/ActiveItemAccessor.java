@@ -10,6 +10,9 @@ public interface ActiveItemAccessor {
     @Accessor("activeItemStack")
     void aero$setActiveItem(ItemStack stack);
 
+    @org.spongepowered.asm.mixin.gen.Invoker("setLivingFlag")
+    void aero$setLivingFlag(int mask, boolean value);
+
     @Accessor("itemUseTimeLeft")
     void aero$setUseTimeLeft(int ticks);
 }

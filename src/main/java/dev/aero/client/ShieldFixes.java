@@ -9,40 +9,58 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.sound.SoundEvents;
+import net.minecraft.util.Hand;
 import net.minecraft.util.math.Vec3d;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * Shield Tweaks "Shield Fixes": other players who block are always shown blocking, and hits on a shield make their
+ * Shield Tweaks "Shield Fixes": other players who block are always shown blocking, and every hit on a shield makes its
  * sound at once and exactly once, also on servers that never send it.
  */
 public final class ShieldFixes {
-    private static final long SAME_MS = 700; // a hit and the server's own sound for it, with a high ping
+    private static final long ECHO_MS = 1000; // the server's own sound for a hit we already played, with a high ping
+    private static final long SAME_MS = 200; // the sound and the status a server sends for one hit
 
-    /** The last shield sound heard, [0] block and [1] break: when, where, and whether we played it ahead of the server. */
-    private static final long[] AT = new long[2];
-    private static final Vec3d[] POS = new Vec3d[2];
-    private static final boolean[] OURS = new boolean[2];
+    private record Heard(boolean broken, Vec3d pos, long at) {
+        boolean near(boolean broken, Vec3d pos, long within) {
+            return this.broken == broken && System.currentTimeMillis() - at < within && this.pos.squaredDistanceTo(pos) < 36;
+        }
+    }
+
+    /** Sounds we played ahead of the server; each one swallows one copy from it. */
+    private static final List<Heard> AHEAD = new ArrayList<>();
+    private static final List<Heard> SERVER = new ArrayList<>();
     private static boolean playing;
 
     private ShieldFixes() {}
 
     /**
-     * When a player who is already blocking comes into view, the game hears "is using an item" before it hears which item is
-     * in the hand, and then draws them with the shield down although the server says they hold it up.
+     * The game takes over what a player is using only when it was empty before. When somebody already blocks as they come
+     * into view, or goes from eating straight to blocking, it keeps "nothing" and draws them with the shield down although
+     * the server says they hold it up. Some servers also name the wrong hand for it.
      */
     static void tick(MinecraftClient mc) {
         if (mc.world == null || !OptimizerMods.shieldFixes()) {
             return;
         }
         for (PlayerEntity p : mc.world.getPlayers()) {
-            if (p == mc.player || !p.isUsingItem()) {
+            if (p == mc.player || !p.isUsingItem() || p.getActiveItem().isOf(Items.SHIELD)) {
                 continue;
             }
-            ItemStack held = p.getStackInHand(p.getActiveHand());
-            if (held.isOf(Items.SHIELD) && !p.getActiveItem().isOf(Items.SHIELD)) {
-                ((ActiveItemAccessor) p).aero$setActiveItem(held);
-                ((ActiveItemAccessor) p).aero$setUseTimeLeft(held.getMaxUseTime(p) - 5); // up already, not just being raised
+            Hand hand = p.getActiveHand();
+            if (!p.getStackInHand(hand).isOf(Items.SHIELD)) {
+                hand = hand == Hand.MAIN_HAND ? Hand.OFF_HAND : Hand.MAIN_HAND;
+                if (!p.getStackInHand(hand).isOf(Items.SHIELD)
+                        || hand == Hand.OFF_HAND && p.getMainHandStack().getMaxUseTime(p) > 0) { // really eating or drawing a bow
+                    continue;
+                }
+                ((ActiveItemAccessor) p).aero$setLivingFlag(2, hand == Hand.OFF_HAND);
             }
+            ItemStack shield = p.getStackInHand(hand);
+            ((ActiveItemAccessor) p).aero$setActiveItem(shield);
+            ((ActiveItemAccessor) p).aero$setUseTimeLeft(shield.getMaxUseTime(p) - 5); // up already, not just being raised
         }
     }
 
@@ -60,22 +78,26 @@ public final class ShieldFixes {
         if (axe) {
             Visuals.markShieldDisabled(victim);
         }
-        sound(victim, axe);
+        play(victim, axe);
     }
 
     /** Entity statuses 29 (blocked with a shield) and 30 (shield disabled). */
     public static void onStatus(Entity entity, byte status) {
         if (entity instanceof PlayerEntity p && (status == 29 || status == 30)) {
-            if (status == 30) {
+            boolean broken = status == 30;
+            if (broken) {
                 Visuals.markShieldDisabled(p);
             }
-            sound(p, status == 30);
+            Vec3d pos = p.getEntityPos();
+            if (AHEAD.stream().noneMatch(h -> h.near(broken, pos, ECHO_MS)) && SERVER.stream().noneMatch(h -> h.near(broken, pos, SAME_MS))) {
+                play(p, broken);
+            }
         }
     }
 
-    private static void sound(PlayerEntity p, boolean broken) {
+    private static void play(PlayerEntity p, boolean broken) {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.world == null || !OptimizerMods.shieldFixes() || heard(broken, p.getEntityPos())) {
+        if (mc.world == null || !OptimizerMods.shieldFixes()) {
             return;
         }
         SoundEvent s = broken ? SoundEvents.ITEM_SHIELD_BREAK.value() : SoundEvents.ITEM_SHIELD_BLOCK.value();
@@ -85,19 +107,13 @@ public final class ShieldFixes {
         } finally {
             playing = false;
         }
-        remember(broken, p.getEntityPos(), true);
+        remember(AHEAD, broken, p.getEntityPos());
     }
 
-    private static boolean heard(boolean broken, Vec3d pos) {
-        int i = broken ? 1 : 0;
-        return System.currentTimeMillis() - AT[i] < SAME_MS && POS[i].squaredDistanceTo(pos) < 16;
-    }
-
-    private static void remember(boolean broken, Vec3d pos, boolean ours) {
-        int i = broken ? 1 : 0;
-        AT[i] = System.currentTimeMillis();
-        POS[i] = pos;
-        OURS[i] = ours;
+    private static void remember(List<Heard> list, boolean broken, Vec3d pos) {
+        long now = System.currentTimeMillis();
+        list.removeIf(h -> now - h.at > ECHO_MS);
+        list.add(new Heard(broken, pos, now));
     }
 
     /** True when this is the server's copy of a shield sound that was already played for the same hit. */
@@ -111,11 +127,13 @@ public final class ShieldFixes {
         }
         boolean broken = id.endsWith("break");
         Vec3d pos = new Vec3d(sound.getX(), sound.getY(), sound.getZ());
-        if (OURS[broken ? 1 : 0] && heard(broken, pos)) {
-            OURS[broken ? 1 : 0] = false; // only one copy per hit
-            return true;
+        remember(SERVER, broken, pos);
+        for (int i = 0; i < AHEAD.size(); i++) {
+            if (AHEAD.get(i).near(broken, pos, ECHO_MS)) {
+                AHEAD.remove(i);
+                return true;
+            }
         }
-        remember(broken, pos, false);
         return false;
     }
 }

@@ -49,7 +49,7 @@ public class PlayerEntityRendererMixin {
             return;
         }
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.player != null && entity == mc.player) {
+        if (mc.player != null && entity == mc.player && !Visuals.ownNameFloats()) {
             cir.setReturnValue(true);
         }
     }
@@ -93,25 +93,10 @@ public class PlayerEntityRendererMixin {
             }
         }
 
-        if (cfg.tierTagger) {
-            boolean self = mc.player != null && player == mc.player;
-            if (!self || cfg.tierShowOwn) {
-                try {
-                    String tier = Visuals.tierFor(player.getUuid(), cfg.tierGamemode);
-                    if (tier != null && !tier.isBlank()) {
-                        MutableText tag = Text.empty();
-                        if (cfg.tierGamemodeIcon) {
-                            tag.append(Icons.mode(cfg.tierGamemode)).append(Text.literal(" "));
-                        }
-                        tag.append(Text.literal(tier).setStyle(Style.EMPTY.withColor(Icons.tierColor(tier)).withBold(true)));
-                        result = "Right".equalsIgnoreCase(cfg.tierSide)
-                                ? result.copy().append(Text.literal(" ")).append(tag)
-                                : Text.empty().append(tag).append(Text.literal(" ")).append(result);
-                        changed = true;
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
+        Text tier = Visuals.tierTag(player.getUuid());
+        if (tier != null) {
+            result = Visuals.withTier(result, tier);
+            changed = true;
         }
 
         // No way for a pure client mod to tell who else runs this client except the public list, so

@@ -117,11 +117,13 @@ public final class DevShot {
             return;
         }
         boolean shield = mc.player.getMainHandStack().isOf(net.minecraft.item.Items.SHIELD);
-        mc.options.useKey.setPressed(shield);
-        if (shield && mc.currentScreen != null) {
+        var off = mc.player.getOffHandStack();
+        boolean eats = off.isOf(net.minecraft.item.Items.SHIELD); // apple or sword in the main hand
+        mc.options.useKey.setPressed(shield || eats);
+        if ((shield || eats) && mc.currentScreen != null) {
             mc.setScreen(null);
         }
-        if (++joinTicks % 40 == 0 && !shield) {
+        if (++joinTicks % 40 == 0 && !shield && !eats) {
             for (var p : mc.world.getPlayers()) {
                 if (p != mc.player && p.distanceTo(mc.player) < 5 && !p.isDead() && hostHits > 0) {
                     mc.interactionManager.attackEntity(mc.player, p);
@@ -379,6 +381,27 @@ public final class DevShot {
         join("s_on_hit2", any, 25, mc -> {
             log(mc, "CHECK on, after hit 2 " + shieldState(mc));
             AeroClient.CONFIG.shieldDisabled = true;
+        });
+        for (int i = 0; i < 4; i++) { // half a second apart
+            join("s_fast" + i, any, i == 0 ? 20 : 10, mc -> hitFoe(mc));
+        }
+        join("s_fast_end", any, 15, mc -> {
+            log(mc, "CHECK 4 fast hits " + shieldState(mc));
+            OptimizerMods.setEnabled("shieldfixes", false);
+            cmd.accept(mc, "item replace entity FOE weapon.offhand with shield");
+            cmd.accept(mc, "item replace entity FOE weapon.mainhand with golden_apple 4");
+        });
+        join("s_eat", any, 15, mc -> { log(mc, "CHECK eating " + shieldState(mc)); cmd.accept(mc, "item replace entity FOE weapon.mainhand with iron_sword"); });
+        join("s_eat_off", any, 20, mc -> { log(mc, "CHECK apple to shield, off " + shieldState(mc)); OptimizerMods.setEnabled("shieldfixes", true); });
+        join("s_eat_on", any, 10, mc -> {
+            log(mc, "CHECK apple to shield, on " + shieldState(mc));
+            ((dev.aero.client.mixin.ActiveItemAccessor) foe(mc)).aero$setLivingFlag(2, false); // a server naming the wrong hand
+            ((dev.aero.client.mixin.ActiveItemAccessor) foe(mc)).aero$setActiveItem(net.minecraft.item.ItemStack.EMPTY);
+        });
+        join("s_wrong_hand", any, 5, mc -> {
+            log(mc, "CHECK wrong hand, on " + shieldState(mc));
+            cmd.accept(mc, "item replace entity FOE weapon.offhand with totem_of_undying");
+            cmd.accept(mc, "item replace entity FOE weapon.mainhand with shield");
             mc.player.getInventory().setSelectedSlot(1);
         });
         join("s_axe", any, 30, mc -> hitFoe(mc));
@@ -396,6 +419,22 @@ public final class DevShot {
         join("s_pop2", any, 60, mc -> { log(mc, "CHECK after pop 2, floating name " + shieldState(mc)); cmd.accept(mc, "damage FOE 500"); });
         join("s_dead", any, 30, mc -> log(mc, "CHECK after death " + shieldState(mc) + " | blank tab names="
                 + mc.getNetworkHandler().getPlayerList().stream().filter(e -> e.getProfile().name().isEmpty()).count()));
+        join("s_tier", game, 5, mc -> {
+            var c = AeroClient.CONFIG;
+            c.nametags = c.ownNametag = c.tierTagger = c.tierShowOwn = true;
+            c.tierList = "Mctiers";
+            c.tierGamemode = "vanilla";
+            Visuals.tierTag(java.util.UUID.fromString("06ec3577-3299-45fa-bbdf-613b1f86c8ab")); // a public top player: really asks the site
+            Visuals.debugTiers(mc.getSession().getUuidOrNull(), java.util.Map.of("sword", "LT3", "axe", "HT4"));
+            mc.options.setPerspective(net.minecraft.client.option.Perspective.THIRD_PERSON_FRONT);
+        });
+        join("s_own", any, 40, mc -> {
+            var t = Visuals.tierTag(java.util.UUID.fromString("06ec3577-3299-45fa-bbdf-613b1f86c8ab"));
+            log(mc, "CHECK tier from site=" + (t == null ? null : t.getString()) + " own=" + Visuals.tierTag(mc.player.getUuid()).getString() + " own floats=" + Visuals.ownNameFloats());
+            String me = mc.player.getName().getString();
+            cmd.accept(mc, "execute at @s run summon text_display ~ ~2.3 ~ {text:'" + me + "',billboard:'center'}");
+        });
+        join("s_own_float", any, 20, mc -> log(mc, "CHECK with a server name: own floats=" + Visuals.ownNameFloats()));
         join("s_end", any, 1, mc -> mc.scheduleStop());
     }
 
