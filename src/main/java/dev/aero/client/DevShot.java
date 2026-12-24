@@ -61,6 +61,8 @@ public final class DevShot {
                 return;
             } else if (System.getProperty("aero.keys") != null) {
                 buildKeySteps();
+            } else if (System.getProperty("aero.look") != null) {
+                buildLookSteps();
             } else if (System.getProperty("aero.extras") != null) {
                 buildExtraSteps();
             } else if (System.getProperty("aero.hats") != null) {
@@ -1035,6 +1037,32 @@ public final class DevShot {
         });
         six("end2", 5, mc -> log(mc, "CHECK browser children=" + ProcessHandle.current().children()
                 .filter(h -> h.info().command().orElse("").contains("msedge")).count()));
+    }
+
+    private static void buildLookSteps() {
+        STEPS.add(new Step("look_items", () -> {
+            var mc = MinecraftClient.getInstance();
+            var c = AeroClient.CONFIG;
+            c.itemHighlighter = c.highlightInventories = c.highlightTotem = c.totemCounter = c.totemHud = true;
+            c.highlightAllItems = false;
+            c.itemHighlighterFilter = c.highlightCustom = "";
+            var n = mc.player.networkHandler;
+            n.sendChatCommand("gamemode survival");
+            n.sendChatCommand("clear @s");
+            n.sendChatCommand("item replace entity @s hotbar.0 with totem_of_undying");
+            n.sendChatCommand("item replace entity @s hotbar.2 with heart_of_the_sea[item_model='minecraft:totem_of_undying']");
+            n.sendChatCommand("item replace entity @s hotbar.4 with heart_of_the_sea");
+            n.sendChatCommand("item replace entity @s hotbar.6 with diamond_sword[item_model='some_server:blade']");
+        }, 40));
+        STEPS.add(new Step("look_inventory", () -> {
+            var mc = MinecraftClient.getInstance();
+            for (int i = 0; i < 7; i += 2) {
+                var st = mc.player.getInventory().getStack(i);
+                log(mc, "CHECK " + st.getItem() + " drawn as " + st.get(net.minecraft.component.DataComponentTypes.ITEM_MODEL)
+                        + " marked=" + (dev.aero.client.hud.OverlayHud.highlightBg(AeroClient.CONFIG, st) != 0));
+            }
+            mc.setScreen(new net.minecraft.client.gui.screen.ingame.InventoryScreen(mc.player));
+        }, 20));
     }
 
     private static void buildExtraSteps() {

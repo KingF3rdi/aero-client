@@ -640,8 +640,14 @@ public final class OverlayHud {
         if (stack == null || stack.isEmpty()) {
             return false;
         }
-        String n = stack.getItem().toString().toLowerCase();
-        return n.contains("totem");
+        return names(stack).contains("totem");
+    }
+
+    /** What the item is, plus what it is drawn as where a server gives it another look: marked is what you see in the slot. */
+    private static String names(ItemStack stack) {
+        String id = net.minecraft.registry.Registries.ITEM.getId(stack.getItem()).toString();
+        var look = stack.get(net.minecraft.component.DataComponentTypes.ITEM_MODEL);
+        return look == null || look.toString().equals(id) ? id : id + " " + look;
     }
 
     private static int selectedHotbar(MinecraftClient mc) {
@@ -653,14 +659,12 @@ public final class OverlayHud {
         if (stack.isEmpty()) {
             return 0;
         }
-        var ident = net.minecraft.registry.Registries.ITEM.getId(stack.getItem());
-        String full = ident.toString();
-        String path = ident.getPath();
+        String names = names(stack);
         int rgb = cfg.highlightColor & 0xFFFFFF;
         boolean hit = false;
         for (var e : customHighlights(cfg.highlightCustom).entrySet()) {
             String key = e.getKey();
-            if (key.contains(":") ? key.equals(full) : path.contains(key)) { // older entries were free-text names
+            if (key.contains(":") ? List.of(names.split(" ")).contains(key) : names.contains(key)) { // older entries were free-text names
                 rgb = e.getValue();
                 hit = true;
                 break;
@@ -693,7 +697,7 @@ public final class OverlayHud {
         if (filter.isEmpty()) {
             return pvpHighlight(cfg, stack) || (cfg.highlightEnchanted && enchanted(stack));
         }
-        String name = stack.getItem().toString().toLowerCase(java.util.Locale.ROOT);
+        String name = names(stack);
         for (String part : filter.split(",")) {
             String needle = part.trim().toLowerCase(java.util.Locale.ROOT);
             if (!needle.isEmpty() && name.contains(needle)) {
@@ -704,11 +708,7 @@ public final class OverlayHud {
     }
 
     private static boolean pvpHighlight(ClientConfig cfg, ItemStack stack) {
-        String n = stack.getItem().toString().toLowerCase(java.util.Locale.ROOT);
-        try {
-            n = net.minecraft.registry.Registries.ITEM.getId(stack.getItem()).getPath();
-        } catch (Throwable ignored) {
-        }
+        String n = names(stack);
         if (cfg.highlightTotem && n.contains("totem")) {
             return true;
         }

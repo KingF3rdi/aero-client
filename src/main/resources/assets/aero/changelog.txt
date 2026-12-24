@@ -2,6 +2,7 @@
 • Auto profiles: every server gets back the profile and Fight Preset you picked there, elsewhere you keep your normal setup
 • New Keys page: all Aero keys in one list, with a warning when a key does two things; mouse side buttons work too
 • Fixed the game freezing on a chat message on servers with blank names in the tab list
+• Item Highlighter and Totem Counter also know a totem that a server sends as another item but draws as a totem
 • Shield Fixes: blocking players are always shown blocking, and every shield hit makes one sound
 • Totem pops next to the name work on servers with their own nametags too, and start over after a death
 • Target HUD no longer shows the health of others, only name and distance
